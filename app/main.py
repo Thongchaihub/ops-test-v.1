@@ -1,0 +1,359 @@
+import sqlite3
+from typing import Literal, Optional
+from fastapi import FastAPI, Depends, Query, HTTPException, status
+from pydantic import BaseModel, Field
+from app.database import get_db
+
+app = FastAPI(
+    title="Mini Ops Registry API",
+    description="API จำลองสำหรับวิเคราะห์ภาระงานและจุดเสี่ยงของระบบ Ops",
+    version="0.1.0"
+)
+
+# ============================================================================
+# Pydantic Schemas สำหรับตรวจสอบข้อมูล Request Body (POST / PATCH / DELETE)
+# ============================================================================
+class ResponsibilityCreate(BaseModel):
+    app_id: int = Field(..., gt=0, description="รหัสระบบจากตาราง apps_catalog")
+    staff_id: int = Field(..., gt=0, description="รหัสพนักงานผู้รับผิดชอบ")
+    owner_level: Literal["Primary", "Backup", "Reviewer"] = Field(
+        ..., description="ระดับความรับผิดชอบ"
+    )
+    workload_weight: int = Field(
+        ..., ge=1, le=5, description="คะแนนภาระงาน (1-5)"
+    )
+    changed_by: int = Field(
+        ..., gt=0, description="รหัสพนักงานผู้ทำรายการมอบหมายงาน"
+    )
+
+
+class ResponsibilityUpdate(BaseModel):
+    owner_level: Optional[Literal["Primary", "Backup", "Reviewer"]] = Field(
+        default=None, description="ระดับความรับผิดชอบใหม่ (ถ้าไม่แก้ไม่ต้องส่ง)"
+    )
+    workload_weight: Optional[int] = Field(
+        default=None, ge=1, le=5, description="คะแนนภาระงานใหม่ 1-5 (ถ้าไม่แก้ไม่ต้องส่ง)"
+    )
+    changed_by: int = Field(..., gt=0, description="รหัสพนักงานผู้ทำรายการแก้ไข")
+
+
+class ResponsibilityDelete(BaseModel):
+    changed_by: int = Field(..., gt=0, description="รหัสพนักงานผู้ทำรายการถอนงาน")
+
+
+# ============================================================================
+# Health Check & Analytics Endpoints (GET)
+# ============================================================================
+@app.get("/", tags=["Health Check"])
+def read_root():
+    return {"status": "ok", "message": "Mini Ops Registry API is running"}
+
+
+# 1. เช็กภาระงานรายบุคคล (Workload Summary)
+@app.get("/api/analytics/workload", tags=["Analytics"])
+def get_staff_workload(db: sqlite3.Connection = Depends(get_db)):
+    query = """
+        SELECT 
+            s.staff_id,
+            s.full_name,
+            s.role,
+            s.department,
+            COUNT(r.resp_id) AS total_apps,
+            COALESCE(SUM(r.workload_weight), 0) AS total_workload_score
+        FROM staff s
+        LEFT JOIN responsibilities r ON s.staff_id = r.staff_id
+        WHERE s.is_active = 1
+        GROUP BY s.staff_id, s.full_name, s.role, s.department
+        ORDER BY total_workload_score DESC, total_apps DESC;
+    """
+    rows = db.execute(query).fetchall()
+    return {"data": [dict(row) for row in rows]}
+
+
+# 2. หาจุดเสี่ยงของระบบ (Single Point of Failure - SPOF)
+@app.get("/api/analytics/spof", tags=["Analytics"])
+def get_spof_apps(db: sqlite3.Connection = Depends(get_db)):
+    query = """
+        SELECT 
+            a.app_code,
+            a.app_name,
+            a.env,
+            a.ma_status,
+            COUNT(CASE WHEN r.owner_level = 'Primary' THEN 1 END) AS primary_count,
+            COUNT(CASE WHEN r.owner_level = 'Backup' THEN 1 END) AS backup_count
+        FROM apps_catalog a
+        LEFT JOIN responsibilities r ON a.app_id = r.app_id
+        GROUP BY a.app_id, a.app_code, a.app_name, a.env, a.ma_status
+        HAVING primary_count <= 1 AND backup_count = 0
+        ORDER BY a.env ASC;
+    """
+    rows = db.execute(query).fetchall()
+    return {"risk_count": len(rows), "data": [dict(row) for row in rows]}
+
+
+# 3. จัดอันดับคนแบกงานหนักสุดในแต่ละแผนก (Department Workload Ranking)
+@app.get("/api/analytics/department-ranking", tags=["Analytics"])
+def get_department_ranking(db: sqlite3.Connection = Depends(get_db)):
+    query = """
+        WITH StaffWorkload AS (
+            SELECT 
+                s.staff_id,
+                s.full_name,
+                s.department,
+                COALESCE(SUM(r.workload_weight), 0) AS total_score
+            FROM staff s
+            LEFT JOIN responsibilities r ON s.staff_id = r.staff_id
+            WHERE s.is_active = 1
+            GROUP BY s.staff_id, s.full_name, s.department
+        )
+        SELECT 
+            department,
+            full_name,
+            total_score,
+            RANK() OVER (
+                PARTITION BY department 
+                ORDER BY total_score DESC
+            ) AS dept_rank
+        FROM StaffWorkload
+        ORDER BY department, dept_rank;
+    """
+    rows = db.execute(query).fetchall()
+    return {"data": [dict(row) for row in rows]}
+
+
+# 4. ติดตามประวัติการสลับคนดูแลงานย้อนหลัง (Recent Audit Logs)
+@app.get("/api/audit-logs", tags=["Audit Logs"])
+def get_recent_audit_logs(
+    days: int = Query(default=7, ge=1, le=90, description="จำนวนวันย้อนหลังที่ต้องการดูประวัติ"),
+    db: sqlite3.Connection = Depends(get_db)
+):
+    query = """
+        SELECT 
+            l.log_id,
+            l.target_table,
+            l.action_type,
+            l.detail,
+            s.full_name AS actor_name,
+            s.role AS actor_role,
+            l.created_at
+        FROM audit_logs l
+        INNER JOIN staff s ON l.changed_by = s.staff_id
+        WHERE l.created_at >= datetime('now', '-' || ? || ' days')
+        ORDER BY l.created_at DESC;
+    """
+    rows = db.execute(query, (days,)).fetchall()
+    return {"days_filter": days, "data": [dict(row) for row in rows]}
+
+
+# ============================================================================
+# จัดการความรับผิดชอบ + บันทึก Audit Log (POST / PATCH / DELETE)
+# ============================================================================
+# 5. มอบหมายงานใหม่ (POST)
+@app.post(
+    "/api/responsibilities",
+    status_code=status.HTTP_201_CREATED,
+    tags=["Responsibilities"]
+)
+def assign_responsibility(
+    payload: ResponsibilityCreate,
+    db: sqlite3.Connection = Depends(get_db)
+):
+    staff = db.execute(
+        "SELECT full_name, is_active FROM staff WHERE staff_id = ?",
+        (payload.staff_id,)
+    ).fetchone()
+    if not staff:
+        raise HTTPException(status_code=404, detail="ไม่พบข้อมูลพนักงานที่ระบุ")
+    if not staff["is_active"]:
+        raise HTTPException(status_code=400, detail="ไม่สามารถมอบหมายงานให้พนักงานที่พ้นสภาพแล้วได้")
+
+    app_info = db.execute(
+        "SELECT app_code FROM apps_catalog WHERE app_id = ?",
+        (payload.app_id,)
+    ).fetchone()
+    if not app_info:
+        raise HTTPException(status_code=404, detail="ไม่พบข้อมูลระบบ (app_id) ที่ระบุ")
+
+    actor = db.execute(
+        "SELECT staff_id FROM staff WHERE staff_id = ?",
+        (payload.changed_by,)
+    ).fetchone()
+    if not actor:
+        raise HTTPException(status_code=404, detail="ไม่พบข้อมูลผู้ทำรายการ (changed_by)")
+
+    try:
+        with db:
+            cursor = db.execute(
+                """
+                INSERT INTO responsibilities (app_id, staff_id, owner_level, workload_weight)
+                VALUES (?, ?, ?, ?)
+                """,
+                (
+                    payload.app_id,
+                    payload.staff_id,
+                    payload.owner_level,
+                    payload.workload_weight,
+                ),
+            )
+            new_resp_id = cursor.lastrowid
+
+            log_detail = (
+                f"มอบหมาย {staff['full_name']} เป็น {payload.owner_level} "
+                f"ระบบ {app_info['app_code']} (น้ำหนักงาน {payload.workload_weight}/5)"
+            )
+            db.execute(
+                """
+                INSERT INTO audit_logs (target_table, action_type, detail, changed_by)
+                VALUES (?, ?, ?, ?)
+                """,
+                ("responsibilities", "ASSIGN", log_detail, payload.changed_by),
+            )
+
+    except sqlite3.IntegrityError:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="พนักงานคนนี้ได้รับมอบหมายในระดับความรับผิดชอบนี้ของระบบดังกล่าวแล้ว"
+        )
+
+    return {
+        "message": "มอบหมายงานและบันทึกประวัติเรียบร้อยแล้ว",
+        "resp_id": new_resp_id,
+        "audit_detail": log_detail
+    }
+
+
+# 6. อัปเดตระดับความรับผิดชอบ / คะแนนภาระงาน (PATCH)
+@app.patch(
+    "/api/responsibilities/{resp_id}",
+    tags=["Responsibilities"]
+)
+def update_responsibility(
+    resp_id: int,
+    payload: ResponsibilityUpdate,
+    db: sqlite3.Connection = Depends(get_db)
+):
+    if payload.owner_level is None and payload.workload_weight is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="กรุณาระบุ owner_level หรือ workload_weight อย่างน้อย 1 ค่าเพื่อแก้ไข"
+        )
+
+    existing = db.execute(
+        """
+        SELECT r.resp_id, r.owner_level, r.workload_weight, s.full_name, a.app_code
+        FROM responsibilities r
+        INNER JOIN staff s ON r.staff_id = s.staff_id
+        INNER JOIN apps_catalog a ON r.app_id = a.app_id
+        WHERE r.resp_id = ?
+        """,
+        (resp_id,)
+    ).fetchone()
+
+    if not existing:
+        raise HTTPException(status_code=404, detail="ไม่พบรายการมอบหมายงาน (resp_id) ที่ระบุ")
+
+    actor = db.execute(
+        "SELECT staff_id FROM staff WHERE staff_id = ?",
+        (payload.changed_by,)
+    ).fetchone()
+    if not actor:
+        raise HTTPException(status_code=404, detail="ไม่พบข้อมูลผู้ทำรายการ (changed_by)")
+
+    new_level = payload.owner_level if payload.owner_level is not None else existing["owner_level"]
+    new_weight = payload.workload_weight if payload.workload_weight is not None else existing["workload_weight"]
+
+    changes = []
+    if new_level != existing["owner_level"]:
+        changes.append(f"ระดับ: {existing['owner_level']} -> {new_level}")
+    if new_weight != existing["workload_weight"]:
+        changes.append(f"น้ำหนักงาน: {existing['workload_weight']} -> {new_weight}")
+
+    if not changes:
+        return {"message": "ไม่มีการเปลี่ยนแปลงข้อมูลเนื่องจากค่าตรงกับข้อมูลเดิม", "resp_id": resp_id}
+
+    log_detail = (
+        f"แก้ไขงานของ {existing['full_name']} ในระบบ {existing['app_code']} "
+        f"({', '.join(changes)})"
+    )
+
+    try:
+        with db:
+            db.execute(
+                """
+                UPDATE responsibilities
+                SET owner_level = ?, workload_weight = ?
+                WHERE resp_id = ?
+                """,
+                (new_level, new_weight, resp_id),
+            )
+            db.execute(
+                """
+                INSERT INTO audit_logs (target_table, action_type, detail, changed_by)
+                VALUES (?, ?, ?, ?)
+                """,
+                ("responsibilities", "UPDATE", log_detail, payload.changed_by),
+            )
+    except sqlite3.IntegrityError:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="ไม่สามารถเปลี่ยนระดับได้ เนื่องจากพนักงานมีระดับความรับผิดชอบนี้ในระบบดังกล่าวอยู่แล้ว"
+        )
+
+    return {
+        "message": "อัปเดตข้อมูลและบันทึกประวัติเรียบร้อยแล้ว",
+        "resp_id": resp_id,
+        "audit_detail": log_detail
+    }
+
+
+# 7. ถอนงานออกจากพนักงาน (DELETE)
+@app.delete(
+    "/api/responsibilities/{resp_id}",
+    tags=["Responsibilities"]
+)
+def revoke_responsibility(
+    resp_id: int,
+    payload: ResponsibilityDelete,
+    db: sqlite3.Connection = Depends(get_db)
+):
+    existing = db.execute(
+        """
+        SELECT r.resp_id, r.owner_level, r.workload_weight, s.full_name, a.app_code
+        FROM responsibilities r
+        INNER JOIN staff s ON r.staff_id = s.staff_id
+        INNER JOIN apps_catalog a ON r.app_id = a.app_id
+        WHERE r.resp_id = ?
+        """,
+        (resp_id,)
+    ).fetchone()
+
+    if not existing:
+        raise HTTPException(status_code=404, detail="ไม่พบรายการมอบหมายงาน (resp_id) ที่ระบุ")
+
+    actor = db.execute(
+        "SELECT staff_id FROM staff WHERE staff_id = ?",
+        (payload.changed_by,)
+    ).fetchone()
+    if not actor:
+        raise HTTPException(status_code=404, detail="ไม่พบข้อมูลผู้ทำรายการ (changed_by)")
+
+    log_detail = (
+        f"ถอนสิทธิ์ {existing['full_name']} ออกจากตำแหน่ง {existing['owner_level']} "
+        f"ของระบบ {existing['app_code']} (ลดภาระงาน {existing['workload_weight']} คะแนน)"
+    )
+
+    with db:
+        db.execute("DELETE FROM responsibilities WHERE resp_id = ?", (resp_id,))
+        db.execute(
+            """
+            INSERT INTO audit_logs (target_table, action_type, detail, changed_by)
+            VALUES (?, ?, ?, ?)
+            """,
+            ("responsibilities", "REVOKE", log_detail, payload.changed_by),
+        )
+
+    return {
+        "message": "ถอนงานและบันทึกประวัติเรียบร้อยแล้ว",
+        "revoked_resp_id": resp_id,
+        "audit_detail": log_detail
+    }
