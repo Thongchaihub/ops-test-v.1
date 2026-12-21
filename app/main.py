@@ -62,9 +62,80 @@ def list_staff(db: sqlite3.Connection = Depends(get_db)):
 @app.get("/api/apps", tags=["Catalog"])
 def list_apps(db: sqlite3.Connection = Depends(get_db)):
     rows = db.execute(
-        "SELECT app_id, app_code, app_name, env, ma_status FROM apps_catalog ORDER BY app_id ASC;"
+        "SELECT app_id, app_code, app_name, env, ma_status, ma_expire_date FROM apps_catalog ORDER BY app_id ASC;"
     ).fetchall()
     return {"data": [dict(row) for row in rows]}
+
+
+@app.get("/api/apps/detail", tags=["Catalog"])
+def get_apps_detail(db: sqlite3.Connection = Depends(get_db)):
+    apps = db.execute(
+        """
+        SELECT
+            app_id,
+            app_code,
+            app_name,
+            env,
+            ma_status,
+            ma_expire_date,
+            CASE
+                WHEN ma_expire_date IS NOT NULL
+                THEN CAST(julianday(ma_expire_date) - julianday(date('now')) AS INTEGER)
+                ELSE NULL
+            END AS days_until_expiry
+        FROM apps_catalog
+        ORDER BY
+            CASE WHEN ma_expire_date IS NULL THEN 1 ELSE 0 END ASC,
+            ma_expire_date ASC,
+            app_id ASC;
+        """
+    ).fetchall()
+
+    owners = db.execute(
+        """
+        SELECT
+            r.resp_id,
+            r.app_id,
+            r.staff_id,
+            s.full_name,
+            s.role,
+            r.owner_level,
+            r.workload_weight
+        FROM responsibilities r
+        INNER JOIN staff s ON r.staff_id = s.staff_id
+        WHERE s.is_active = 1
+        ORDER BY r.app_id ASC, r.owner_level ASC, s.full_name ASC;
+        """
+    ).fetchall()
+
+    grouped = {}
+    for o in owners:
+        item = dict(o)
+        app_id = item["app_id"]
+        if app_id not in grouped:
+            grouped[app_id] = {"Primary": [], "Backup": [], "Reviewer": []}
+        grouped[app_id][item["owner_level"]].append(item)
+
+    result = []
+    for a in apps:
+        app_dict = dict(a)
+        days = app_dict["days_until_expiry"]
+        if days is None:
+            app_dict["ma_expiry_flag"] = "NONE"
+        elif days < 0:
+            app_dict["ma_expiry_flag"] = "EXPIRED"
+        elif days <= 30:
+            app_dict["ma_expiry_flag"] = "EXPIRING_SOON"
+        else:
+            app_dict["ma_expiry_flag"] = "OK"
+
+        roles = grouped.get(app_dict["app_id"], {"Primary": [], "Backup": [], "Reviewer": []})
+        app_dict["primary"] = roles["Primary"]
+        app_dict["backup"] = roles["Backup"]
+        app_dict["reviewer"] = roles["Reviewer"]
+        result.append(app_dict)
+
+    return {"data": result}
 
 
 @app.get("/api/responsibilities", tags=["Responsibilities"])

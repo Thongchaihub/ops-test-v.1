@@ -24,6 +24,7 @@ CREATE TABLE apps_catalog (
     app_name VARCHAR(100) NOT NULL,
     env VARCHAR(10) NOT NULL CHECK (env IN ('PROD', 'UAT', 'DEV')),
     ma_status VARCHAR(20) NOT NULL CHECK (ma_status IN ('ACTIVE', 'EXPIRED', 'PENDING')),
+    ma_expire_date DATE,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 

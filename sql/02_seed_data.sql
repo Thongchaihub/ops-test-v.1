@@ -12,13 +12,13 @@ INSERT INTO staff (full_name, role, department, is_active) VALUES
 ('ณัฐพล เตชะไพบูลย์', 'Frontend Dev', 'Engineering', 1);
 
 -- 2. เพิ่มข้อมูลระบบ 6 ระบบ
-INSERT INTO apps_catalog (app_code, app_name, env, ma_status) VALUES
-('MYHR-CORE', 'ระบบบริหารทรัพยากรบุคคลกลาง', 'PROD', 'ACTIVE'),
-('OPS-REG', 'ระบบทะเบียนปฏิบัติการ (Ops Registry)', 'PROD', 'ACTIVE'),
-('PAY-GATE', 'ระบบเชื่อมต่อการชำระเงิน', 'PROD', 'EXPIRED'),
-('PORTAL-V2', 'ระบบพอร์ทัลพนักงานเวอร์ชัน 2', 'UAT', 'PENDING'),
-('AUTH-SSO', 'ระบบยืนยันตัวตนกลาง (Single Sign-On)', 'PROD', 'ACTIVE'),
-('RPT-BI', 'ระบบออกรายงานวิเคราะห์ผู้บริหาร', 'DEV', 'ACTIVE');
+INSERT INTO apps_catalog (app_code, app_name, env, ma_status, ma_expire_date) VALUES
+('MYHR-CORE', 'ระบบบริหารทรัพยากรบุคคลกลาง', 'PROD', 'ACTIVE', date('now', '+18 days')),
+('OPS-REG', 'ระบบทะเบียนปฏิบัติการ (Ops Registry)', 'PROD', 'ACTIVE', date('now', '+120 days')),
+('PAY-GATE', 'ระบบเชื่อมต่อการชำระเงิน', 'PROD', 'EXPIRED', date('now', '-10 days')),
+('PORTAL-V2', 'ระบบพอร์ทัลพนักงานเวอร์ชัน 2', 'UAT', 'PENDING', date('now', '+25 days')),
+('AUTH-SSO', 'ระบบยืนยันตัวตนกลาง (Single Sign-On)', 'PROD', 'ACTIVE', date('now', '+7 days')),
+('RPT-BI', 'ระบบออกรายงานวิเคราะห์ผู้บริหาร', 'DEV', 'ACTIVE', date('now', '+90 days'));
 
 -- 3. เพิ่มการมอบหมายงาน (Responsibilities)
 INSERT INTO responsibilities (app_id, staff_id, owner_level, workload_weight) VALUES

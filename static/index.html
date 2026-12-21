@@ -178,6 +178,18 @@
       </div>
     </section>
 
+    <!-- Tab Bar -->
+    <nav class="flex items-center gap-2 border-b border-slate-800/80 pb-3">
+      <button id="tab-btn-workload" onclick="switchTab('workload')" class="px-3.5 py-2 rounded-lg text-xs font-semibold bg-cyan-500/20 text-cyan-200 border border-cyan-500/35 cursor-pointer transition">
+        Workload Data Grid
+      </button>
+      <button id="tab-btn-apps" onclick="switchTab('apps')" class="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold bg-surface-900 text-slate-400 border border-slate-800 hover:text-white cursor-pointer transition">
+        Apps Catalog &amp; MA Expiry
+        <span id="tab-ma-badge" class="hidden px-1.5 py-0.5 rounded-full text-[10px] font-mono bg-amber-500/20 text-amber-300 border border-amber-500/30">0</span>
+      </button>
+    </nav>
+
+    <div id="tab-workload" class="space-y-6">
     <!-- SPOF Risk Panel -->
     <section id="spof-card" class="bg-surface-900/90 border border-slate-800 rounded-2xl p-5">
       <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
@@ -381,6 +393,21 @@
       </div>
       <div class="max-h-[340px] overflow-y-auto divide-y divide-slate-800/70" id="audit-list"></div>
     </section>
+    </div>
+
+    <!-- Apps Catalog & MA Expiry Tab -->
+    <section id="tab-apps" class="hidden space-y-4">
+      <div class="bg-surface-900/95 border border-slate-800 rounded-2xl overflow-hidden shadow-xl shadow-black/25">
+        <div class="px-5 py-4 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 class="text-base font-semibold text-white">App Catalog &amp; MA Expiry</h2>
+            <p class="text-xs text-slate-400 mt-0.5">รายชื่อผู้ดูแล Primary / Backup / Reviewer และแจ้งเตือนสัญญา MA ใกล้หมดอายุ (ภายใน 30 วัน)</p>
+          </div>
+          <span id="ma-warning-summary" class="px-3 py-1 rounded-full text-xs font-mono bg-slate-800 text-slate-300 border border-slate-700">--</span>
+        </div>
+        <div id="apps-detail-grid" class="p-5 grid grid-cols-1 lg:grid-cols-2 gap-4"></div>
+      </div>
+    </section>
 
   </main>
 
@@ -391,6 +418,8 @@
       respByStaff: {},
       staff: [],
       apps: [],
+      appsDetail: [],
+      activeTab: 'workload',
       spof: [],
       ranking: [],
       auditLogs: [],
@@ -554,6 +583,92 @@
       if (prevApp && appSel.querySelector(`option[value="${prevApp}"]`)) appSel.value = prevApp;
       if (prevStaff && staffSel.querySelector(`option[value="${prevStaff}"]`)) staffSel.value = prevStaff;
       if (prevActor && actorSel.querySelector(`option[value="${prevActor}"]`)) actorSel.value = prevActor;
+    }
+
+    function switchTab(tab) {
+      state.activeTab = tab;
+      document.getElementById('tab-workload').classList.toggle('hidden', tab !== 'workload');
+      document.getElementById('tab-apps').classList.toggle('hidden', tab !== 'apps');
+      const wBtn = document.getElementById('tab-btn-workload');
+      const aBtn = document.getElementById('tab-btn-apps');
+      const activeCls = 'bg-cyan-500/20 text-cyan-200 border-cyan-500/35';
+      const idleCls = 'bg-surface-900 text-slate-400 border-slate-800 hover:text-white';
+      wBtn.className = `px-3.5 py-2 rounded-lg text-xs font-semibold border cursor-pointer transition ${tab === 'workload' ? activeCls : idleCls}`;
+      aBtn.className = `inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold border cursor-pointer transition ${tab === 'apps' ? activeCls : idleCls}`;
+    }
+
+    function renderOwnerChips(items, emptyText, cls) {
+      if (!items || items.length === 0) return `<span class="text-[11px] text-slate-500">${emptyText}</span>`;
+      return items.map(o => `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] ${cls}">${esc(o.full_name)} <span class="font-mono opacity-75">(${o.workload_weight})</span></span>`).join('');
+    }
+
+    function renderAppsDetail() {
+      const alertApps = state.appsDetail.filter(a => a.ma_expiry_flag === 'EXPIRED' || a.ma_expiry_flag === 'EXPIRING_SOON');
+      const tabBadge = document.getElementById('tab-ma-badge');
+      const summary = document.getElementById('ma-warning-summary');
+
+      if (alertApps.length > 0) {
+        tabBadge.textContent = alertApps.length;
+        tabBadge.classList.remove('hidden');
+        summary.className = 'px-3 py-1 rounded-full text-xs font-mono bg-amber-500/15 text-amber-300 border border-amber-500/30';
+        summary.textContent = `${alertApps.length} MA ALERT`;
+      } else {
+        tabBadge.classList.add('hidden');
+        summary.className = 'px-3 py-1 rounded-full text-xs font-mono bg-emerald-500/15 text-emerald-300 border border-emerald-500/30';
+        summary.textContent = 'ALL MA OK';
+      }
+
+      const flagMeta = {
+        EXPIRED: { label: 'EXPIRED', cls: 'bg-rose-500/15 text-rose-300 border-rose-500/30', cardBorder: 'border-rose-500/35' },
+        EXPIRING_SOON: { label: 'EXPIRING ≤ 30D', cls: 'bg-amber-500/15 text-amber-300 border-amber-500/30', cardBorder: 'border-amber-500/35' },
+        OK: { label: 'MA ACTIVE', cls: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30', cardBorder: 'border-slate-800' },
+        NONE: { label: 'NO DATE', cls: 'bg-slate-800 text-slate-400 border-slate-700', cardBorder: 'border-slate-800' },
+      };
+
+      document.getElementById('apps-detail-grid').innerHTML = state.appsDetail.map(app => {
+        const meta = flagMeta[app.ma_expiry_flag] || flagMeta.NONE;
+        const dayText = app.days_until_expiry === null
+          ? '-'
+          : app.days_until_expiry < 0
+            ? `เกินมา ${Math.abs(app.days_until_expiry)} วัน`
+            : `เหลือ ${app.days_until_expiry} วัน`;
+
+        return `
+          <div class="p-4 rounded-xl bg-surface-950/75 border ${meta.cardBorder} space-y-3">
+            <div class="flex flex-wrap items-start justify-between gap-2">
+              <div class="min-w-0">
+                <div class="flex items-center gap-2">
+                  <span class="font-mono font-bold text-cyan-200">${esc(app.app_code)}</span>
+                  <span class="px-1.5 py-0.5 rounded text-[10px] font-mono bg-slate-800 text-slate-300 border border-slate-700">${esc(app.env)}</span>
+                </div>
+                <div class="text-xs text-slate-300 mt-0.5">${esc(app.app_name)}</div>
+              </div>
+              <span class="px-2 py-0.5 rounded-full border text-[10px] font-mono font-semibold ${meta.cls}">${meta.label}</span>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-3 text-[11px] font-mono text-slate-400 border-y border-slate-800/80 py-2">
+              <span>MA: <strong class="text-slate-200">${esc(app.ma_status)}</strong></span>
+              <span>Expire: <strong class="text-slate-200">${esc(app.ma_expire_date || '-')}</strong></span>
+              <span class="${app.ma_expiry_flag === 'EXPIRED' ? 'text-rose-300' : app.ma_expiry_flag === 'EXPIRING_SOON' ? 'text-amber-300' : 'text-emerald-300'}">${dayText}</span>
+            </div>
+
+            <div class="space-y-2 text-xs">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span class="w-16 text-[11px] font-mono text-indigo-300 shrink-0">Primary</span>
+                ${renderOwnerChips(app.primary, 'ไม่มี', 'bg-indigo-500/15 text-indigo-200 border-indigo-500/30')}
+              </div>
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span class="w-16 text-[11px] font-mono text-cyan-300 shrink-0">Backup</span>
+                ${renderOwnerChips(app.backup, 'ไม่มี', 'bg-cyan-500/15 text-cyan-200 border-cyan-500/30')}
+              </div>
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span class="w-16 text-[11px] font-mono text-slate-400 shrink-0">Reviewer</span>
+                ${renderOwnerChips(app.reviewer, 'ไม่มี', 'bg-slate-800 text-slate-300 border-slate-700')}
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
     }
 
     function renderKPIs() {
@@ -935,18 +1050,19 @@
       const icon = document.getElementById('refresh-icon');
       icon.classList.add('animate-spin');
       try {
-        const [wRes, sRes, aRes, rRes, stRes, apRes, dRes] = await Promise.all([
+        const [wRes, sRes, aRes, rRes, stRes, apRes, adRes, dRes] = await Promise.all([
           fetch('/api/analytics/workload'),
           fetch('/api/analytics/spof'),
           fetch('/api/audit-logs?days=30'),
           fetch('/api/responsibilities'),
           fetch('/api/staff'),
           fetch('/api/apps'),
+          fetch('/api/apps/detail'),
           fetch('/api/analytics/department-ranking'),
         ]);
 
-        const [wData, sData, aData, rData, stData, apData, dData] = await Promise.all([
-          wRes.json(), sRes.json(), aRes.json(), rRes.json(), stRes.json(), apRes.json(), dRes.json()
+        const [wData, sData, aData, rData, stData, apData, adData, dData] = await Promise.all([
+          wRes.json(), sRes.json(), aRes.json(), rRes.json(), stRes.json(), apRes.json(), adRes.json(), dRes.json()
         ]);
 
         state.workload = wData.data || [];
@@ -955,6 +1071,7 @@
         state.responsibilities = rData.data || [];
         state.staff = stData.data || [];
         state.apps = apData.data || [];
+        state.appsDetail = adData.data || [];
         state.ranking = dData.data || [];
 
         const map = {};
@@ -969,6 +1086,7 @@
         renderKPIs();
         renderSPOF();
         renderGrid();
+        renderAppsDetail();
         renderDeptRanking();
         renderAuditLogs();
 
