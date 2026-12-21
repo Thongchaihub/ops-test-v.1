@@ -1,0 +1,1023 @@
+<!DOCTYPE html>
+<html lang="th" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mini Ops Registry — IT Workload & SPOF Dashboard</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Noto+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Inter"', '"Noto Sans Thai"', 'system-ui', 'sans-serif'],
+            mono: ['"JetBrains Mono"', 'ui-monospace', 'monospace'],
+          },
+          colors: {
+            surface: {
+              950: '#070b14',
+              900: '#0c1220',
+              850: '#111a2e',
+              800: '#162038',
+              700: '#1e2c4a',
+            }
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    body {
+      background-color: #070b14;
+      background-image:
+        radial-gradient(circle at 15% 0%, rgba(34, 211, 238, 0.08), transparent 36%),
+        radial-gradient(circle at 85% 5%, rgba(99, 102, 241, 0.09), transparent 34%),
+        linear-gradient(rgba(148, 163, 184, 0.035) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(148, 163, 184, 0.035) 1px, transparent 1px);
+      background-size: 100% 100%, 100% 100%, 28px 28px, 28px 28px;
+      color: #e2e8f0;
+    }
+
+    /* Subtle dark scrollbar */
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-track { background: #0c1220; }
+    ::-webkit-scrollbar-thumb { background: #263554; border-radius: 999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #3b4f7a; }
+
+    /* Data Grid sticky header & row polish */
+    .grid-table th {
+      user-select: none;
+      white-space: nowrap;
+    }
+    .grid-table th.sortable {
+      cursor: pointer;
+      transition: color 0.15s ease, background-color 0.15s ease;
+    }
+    .grid-table th.sortable:hover {
+      color: #e2e8f0;
+      background-color: rgba(51, 65, 85, 0.35);
+    }
+    .grid-table tr.data-row {
+      transition: background-color 0.15s ease;
+    }
+    .grid-table tr.data-row:hover {
+      background-color: rgba(34, 211, 238, 0.055);
+    }
+    .grid-table tr.data-row.expanded {
+      background-color: rgba(34, 211, 238, 0.08);
+    }
+    .density-compact td {
+      padding-top: 0.45rem !important;
+      padding-bottom: 0.45rem !important;
+    }
+    .density-comfort td {
+      padding-top: 0.78rem !important;
+      padding-bottom: 0.78rem !important;
+    }
+
+    @keyframes pulseDot {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.55; transform: scale(1.2); }
+    }
+    .status-pulse {
+      animation: pulseDot 2.2s ease-in-out infinite;
+    }
+  </style>
+</head>
+<body class="min-h-screen antialiased selection:bg-cyan-500/30 selection:text-cyan-100">
+
+  <!-- Top Navigation Header -->
+  <header class="sticky top-0 z-30 border-b border-slate-800/80 bg-surface-950/80 backdrop-blur-xl">
+    <div class="max-w-[1400px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+      <div class="flex items-center gap-3 min-w-0">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-cyan-500/25 via-indigo-500/25 to-blue-600/25 border border-cyan-400/30 flex items-center justify-center shrink-0 shadow-lg shadow-cyan-500/10">
+          <svg class="w-5 h-5 text-cyan-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 7h16M4 12h10M4 17h7" />
+            <circle cx="18" cy="15" r="3" />
+          </svg>
+        </div>
+        <div class="min-w-0">
+          <div class="flex items-center gap-2">
+            <h1 class="text-base sm:text-lg font-bold tracking-tight text-white truncate">Mini Ops Registry</h1>
+            <span class="hidden sm:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-mono font-medium bg-emerald-500/10 text-emerald-300 border border-emerald-500/25">
+              <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 status-pulse"></span>
+              ONLINE
+            </span>
+          </div>
+          <p class="text-xs text-slate-400 truncate">IT Operations Workload Control & SPOF Risk Monitor</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-3 shrink-0">
+        <span id="last-sync" class="hidden md:inline text-xs font-mono text-slate-400">Sync: --:--:--</span>
+        <button id="refresh-btn" onclick="loadAllData()" class="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-slate-800/90 hover:bg-slate-700/90 text-slate-100 text-xs font-medium border border-slate-700/80 transition cursor-pointer">
+          <svg id="refresh-icon" class="w-3.5 h-3.5 text-cyan-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h5M20 20v-5h-5" />
+            <path stroke-linecap="round" stroke-linejoin="round" d="M20.49 9A9 9 0 0 0 5.64 5.64L4 9m16 6-1.64 3.36A9 9 0 0 1 3.51 15" />
+          </svg>
+          รีเฟรชข้อมูล
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-[1400px] mx-auto px-4 sm:px-6 py-6 space-y-6">
+
+    <!-- Toast Notification -->
+    <div id="toast" class="hidden fixed bottom-5 right-5 z-50 max-w-sm px-4 py-3 rounded-xl border shadow-2xl text-sm font-medium backdrop-blur-md transition-all"></div>
+
+    <!-- KPI Summary Strip -->
+    <section class="grid grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-4">
+      <div class="bg-surface-900/90 border border-slate-800/90 rounded-2xl p-4 hover:border-cyan-500/35 transition">
+        <div class="flex items-center justify-between text-xs text-slate-400 mb-2">
+          <span>พนักงานที่ Active</span>
+          <svg class="w-4 h-4 text-cyan-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+        </div>
+        <div id="kpi-staff" class="text-2xl font-bold font-mono text-white">--</div>
+        <div class="text-[11px] text-slate-500 mt-1">ในระบบทั้งหมด</div>
+      </div>
+
+      <div class="bg-surface-900/90 border border-slate-800/90 rounded-2xl p-4 hover:border-indigo-500/35 transition">
+        <div class="flex items-center justify-between text-xs text-slate-400 mb-2">
+          <span>ระบบที่ดูแล (Apps)</span>
+          <svg class="w-4 h-4 text-indigo-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="7" rx="2"/><rect x="2" y="14" width="20" height="7" rx="2"/><path d="M6 6.5h.01M6 17.5h.01"/></svg>
+        </div>
+        <div id="kpi-apps" class="text-2xl font-bold font-mono text-white">--</div>
+        <div id="kpi-resp" class="text-[11px] text-slate-500 mt-1">-- การมอบหมาย</div>
+      </div>
+
+      <div class="bg-surface-900/90 border border-slate-800/90 rounded-2xl p-4 hover:border-emerald-500/35 transition">
+        <div class="flex items-center justify-between text-xs text-slate-400 mb-2">
+          <span>ภาระงานเฉลี่ย</span>
+          <svg class="w-4 h-4 text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>
+        </div>
+        <div id="kpi-avg" class="text-2xl font-bold font-mono text-emerald-300">--</div>
+        <div class="text-[11px] text-slate-500 mt-1">คะแนน / คน</div>
+      </div>
+
+      <div class="bg-surface-900/90 border border-slate-800/90 rounded-2xl p-4 hover:border-amber-500/35 transition">
+        <div class="flex items-center justify-between text-xs text-slate-400 mb-2">
+          <span>ภาระงานสูง (≥ 12)</span>
+          <svg class="w-4 h-4 text-amber-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+        </div>
+        <div id="kpi-heavy" class="text-2xl font-bold font-mono text-amber-300">--</div>
+        <div class="text-[11px] text-slate-500 mt-1">ควรพิจารณาเกลี่ยงาน</div>
+      </div>
+
+      <div class="col-span-2 lg:col-span-1 bg-surface-900/90 border border-slate-800/90 rounded-2xl p-4 hover:border-rose-500/35 transition">
+        <div class="flex items-center justify-between text-xs text-slate-400 mb-2">
+          <span>ระบบเสี่ยง SPOF</span>
+          <svg class="w-4 h-4 text-rose-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m10.29 3.86-8.4 14.52A2 2 0 0 0 3.62 21h16.76a2 2 0 0 0 1.73-2.62l-8.4-14.52a2 2 0 0 0-3.42 0Z"/><path d="M12 9v4M12 17h.01"/></svg>
+        </div>
+        <div id="kpi-spof" class="text-2xl font-bold font-mono text-rose-300">--</div>
+        <div id="kpi-spof-sub" class="text-[11px] text-slate-500 mt-1">ไม่มี Backup</div>
+      </div>
+    </section>
+
+    <!-- SPOF Risk Panel -->
+    <section id="spof-card" class="bg-surface-900/90 border border-slate-800 rounded-2xl p-5">
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+        <div class="flex items-center gap-2.5">
+          <div id="spof-icon-wrap" class="w-8 h-8 rounded-lg bg-emerald-500/10 border border-emerald-500/25 flex items-center justify-center">
+            <svg class="w-4 h-4 text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/></svg>
+          </div>
+          <div>
+            <h2 class="text-sm font-semibold text-white">ตรวจสอบจุดเสี่ยงระบบ (Single Point of Failure)</h2>
+            <p class="text-xs text-slate-400">ระบบที่มี Primary ≤ 1 คน และยังไม่มี Backup</p>
+          </div>
+        </div>
+        <span id="spof-badge" class="px-3 py-1 text-xs font-mono font-semibold rounded-full bg-slate-800 text-slate-300 border border-slate-700">กำลังโหลด...</span>
+      </div>
+      <div id="spof-list" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 text-sm"></div>
+    </section>
+
+    <!-- Main Layout: Workload Data Grid + Assign Panel -->
+    <section class="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+
+      <!-- Data Grid: สรุปภาระงานรายบุคคล -->
+      <div class="xl:col-span-8 bg-surface-900/95 border border-slate-800 rounded-2xl overflow-hidden shadow-xl shadow-black/25">
+        <!-- Grid Header -->
+        <div class="px-5 py-4 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 class="text-base font-semibold text-white flex items-center gap-2">
+              <svg class="w-4 h-4 text-cyan-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18"/>
+              </svg>
+              สรุปภาระงานรายบุคคล
+              <span id="grid-total-pill" class="px-2 py-0.5 text-[11px] font-mono rounded-md bg-cyan-500/10 text-cyan-300 border border-cyan-500/20">0 rows</span>
+            </h2>
+            <p class="text-xs text-slate-400 mt-0.5">Data Grid — ค้นหา, กรอง, เรียงลำดับ และคลิกที่แถวเพื่อดู/จัดการระบบที่รับผิดชอบ</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <button id="density-toggle" onclick="toggleDensity()" class="px-2.5 py-1.5 rounded-lg text-xs font-mono bg-surface-800 hover:bg-surface-700 text-slate-300 border border-slate-700/80 transition cursor-pointer" title="สลับความหนาแน่นแถว">
+              Comfort
+            </button>
+            <button onclick="exportFilteredCSV()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-200 border border-cyan-500/30 transition cursor-pointer">
+              <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              Export CSV
+            </button>
+          </div>
+        </div>
+
+        <!-- Data Grid Filter Toolbar -->
+        <div class="px-5 py-3 bg-surface-950/60 border-b border-slate-800/80 flex flex-wrap items-center gap-2.5">
+          <div class="relative flex-1 min-w-[200px]">
+            <svg class="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>
+            </svg>
+            <input
+              id="grid-search"
+              type="text"
+              placeholder="ค้นหาชื่อ, ตำแหน่ง, แผนก หรือ #ID..."
+              oninput="onFilterChange()"
+              class="w-full pl-9 pr-3 py-1.5 rounded-lg bg-surface-850 border border-slate-700/80 text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:border-cyan-500/60 focus:ring-1 focus:ring-cyan-500/40"
+            />
+          </div>
+
+          <select id="filter-dept" onchange="onFilterChange()" class="px-3 py-1.5 rounded-lg bg-surface-850 border border-slate-700/80 text-xs text-slate-200 focus:outline-none focus:border-cyan-500/60">
+            <option value="">ทุกแผนก (Department)</option>
+          </select>
+
+          <select id="filter-role" onchange="onFilterChange()" class="px-3 py-1.5 rounded-lg bg-surface-850 border border-slate-700/80 text-xs text-slate-200 focus:outline-none focus:border-cyan-500/60">
+            <option value="">ทุกตำแหน่ง (Role)</option>
+          </select>
+
+          <select id="filter-status" onchange="onFilterChange()" class="px-3 py-1.5 rounded-lg bg-surface-850 border border-slate-700/80 text-xs text-slate-200 focus:outline-none focus:border-cyan-500/60">
+            <option value="">ทุกระดับภาระงาน</option>
+            <option value="heavy">Overload (≥ 12)</option>
+            <option value="medium">Moderate (8–11)</option>
+            <option value="light">Healthy (≤ 7)</option>
+          </select>
+
+          <button onclick="resetFilters()" class="px-2.5 py-1.5 rounded-lg text-xs text-slate-400 hover:text-white hover:bg-slate-800 border border-transparent hover:border-slate-700 transition cursor-pointer">
+            ล้างตัวกรอง
+          </button>
+        </div>
+
+        <!-- Data Grid Table -->
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse grid-table text-xs density-comfort" id="workload-table">
+            <thead class="bg-surface-850/90 text-slate-400 uppercase tracking-wider font-mono text-[11px] border-b border-slate-800">
+              <tr>
+                <th class="py-3 pl-4 pr-1 w-9"></th>
+                <th class="py-3 px-2.5 sortable" onclick="sortBy('staff_id')" data-col="staff_id">ID <span class="sort-ind ml-1 text-slate-600">⇅</span></th>
+                <th class="py-3 px-3 sortable" onclick="sortBy('full_name')" data-col="full_name">พนักงาน <span class="sort-ind ml-1 text-slate-600">⇅</span></th>
+                <th class="py-3 px-3 sortable" onclick="sortBy('role')" data-col="role">ตำแหน่ง (Role) <span class="sort-ind ml-1 text-slate-600">⇅</span></th>
+                <th class="py-3 px-3 sortable" onclick="sortBy('department')" data-col="department">แผนก <span class="sort-ind ml-1 text-slate-600">⇅</span></th>
+                <th class="py-3 px-3 text-center sortable" onclick="sortBy('total_apps')" data-col="total_apps">ระบบ <span class="sort-ind ml-1 text-slate-600">⇅</span></th>
+                <th class="py-3 px-3 min-w-[160px] sortable" onclick="sortBy('total_workload_score')" data-col="total_workload_score">คะแนนภาระงาน <span class="sort-ind ml-1 text-slate-600">⇅</span></th>
+                <th class="py-3 px-3 text-center sortable" onclick="sortBy('total_workload_score')" data-col="status">สถานะ <span class="sort-ind ml-1 text-slate-600">⇅</span></th>
+              </tr>
+            </thead>
+            <tbody id="workload-body" class="divide-y divide-slate-800/70"></tbody>
+          </table>
+        </div>
+
+        <!-- Data Grid Pagination Footer -->
+        <div class="px-5 py-3 bg-surface-950/60 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-400">
+          <div class="flex items-center gap-3">
+            <span id="grid-range-info" class="font-mono">แสดง 0–0 จาก 0</span>
+            <label class="inline-flex items-center gap-1.5">
+              <span>แถว/หน้า:</span>
+              <select id="page-size" onchange="onPageSizeChange()" class="px-2 py-1 rounded bg-surface-850 border border-slate-700/80 text-slate-200 font-mono text-xs focus:outline-none">
+                <option value="5">5</option>
+                <option value="10" selected>10</option>
+                <option value="20">20</option>
+              </select>
+            </label>
+          </div>
+
+          <div class="flex items-center gap-1.5" id="grid-pagination"></div>
+        </div>
+      </div>
+
+      <!-- Right Column: Assign Form + Department Ranking -->
+      <div class="xl:col-span-4 space-y-6">
+
+        <!-- Assign Responsibility Card -->
+        <div class="bg-surface-900/95 border border-slate-800 rounded-2xl p-5 shadow-xl shadow-black/25">
+          <div class="flex items-center gap-2.5 mb-4">
+            <div class="w-8 h-8 rounded-lg bg-cyan-500/15 border border-cyan-500/30 flex items-center justify-center">
+              <svg class="w-4 h-4 text-cyan-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 5v14M5 12h14"/></svg>
+            </div>
+            <div>
+              <h2 class="text-sm font-semibold text-white">มอบหมายงานใหม่</h2>
+              <p class="text-xs text-slate-400">บันทึกลง Responsibilities & Audit Log</p>
+            </div>
+          </div>
+
+          <form id="assign-form" class="space-y-3.5 text-xs">
+            <div>
+              <label class="block text-slate-300 font-medium mb-1.5">เลือกระบบ (Application)</label>
+              <select id="app_id" required class="w-full bg-surface-850 border border-slate-700/90 rounded-lg px-3 py-2 text-slate-100 focus:outline-none focus:border-cyan-500/70 focus:ring-1 focus:ring-cyan-500/40"></select>
+            </div>
+
+            <div>
+              <label class="block text-slate-300 font-medium mb-1.5">เลือกพนักงาน (Assignee)</label>
+              <select id="staff_id" required class="w-full bg-surface-850 border border-slate-700/90 rounded-lg px-3 py-2 text-slate-100 focus:outline-none focus:border-cyan-500/70 focus:ring-1 focus:ring-cyan-500/40"></select>
+            </div>
+
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block text-slate-300 font-medium mb-1.5">ระดับความรับผิดชอบ</label>
+                <select id="owner_level" class="w-full bg-surface-850 border border-slate-700/90 rounded-lg px-3 py-2 text-slate-100 focus:outline-none focus:border-cyan-500/70">
+                  <option value="Primary">Primary (คนหลัก)</option>
+                  <option value="Backup" selected>Backup (คนสำรอง)</option>
+                  <option value="Reviewer">Reviewer (ผู้ตรวจสอบ)</option>
+                </select>
+              </div>
+              <div>
+                <label class="block text-slate-300 font-medium mb-1.5">น้ำหนักงาน (1–5)</label>
+                <div class="flex items-center gap-2">
+                  <input type="range" id="workload_weight" min="1" max="5" value="3" oninput="document.getElementById('weight-val').textContent = this.value + '/5'" class="w-full accent-cyan-400 cursor-pointer" />
+                  <span id="weight-val" class="font-mono text-cyan-300 font-semibold w-7 text-right">3/5</span>
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <label class="block text-slate-300 font-medium mb-1.5">ผู้ทำรายการ (Changed By)</label>
+              <select id="changed_by" required class="w-full bg-surface-850 border border-slate-700/90 rounded-lg px-3 py-2 text-slate-100 focus:outline-none focus:border-cyan-500/70"></select>
+            </div>
+
+            <button type="submit" class="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-cyan-500 to-indigo-500 hover:from-cyan-400 hover:to-indigo-400 text-slate-950 font-semibold text-xs tracking-wide transition shadow-lg shadow-cyan-500/20 cursor-pointer">
+              บันทึกการมอบหมายงาน
+            </button>
+            <p id="form-msg" class="text-xs min-h-[18px]"></p>
+          </form>
+        </div>
+
+        <!-- Department Ranking Card -->
+        <div class="bg-surface-900/95 border border-slate-800 rounded-2xl p-5">
+          <div class="flex items-center justify-between mb-3">
+            <h2 class="text-sm font-semibold text-white">อันดับภาระงานตามแผนก</h2>
+            <span class="text-[11px] font-mono text-slate-400">TOP LOAD</span>
+          </div>
+          <div id="dept-ranking-list" class="space-y-3 text-xs"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Audit Logs Section -->
+    <section class="bg-surface-900/95 border border-slate-800 rounded-2xl overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 class="text-sm font-semibold text-white flex items-center gap-2">
+            <svg class="w-4 h-4 text-indigo-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+            ประวัติการเปลี่ยนแปลงล่าสุด (Audit Logs — 30 วัน)
+          </h2>
+          <p class="text-xs text-slate-400 mt-0.5">บันทึกเหตุการณ์ ASSIGN / UPDATE / REVOKE พร้อมผู้ทำรายการ</p>
+        </div>
+        <div class="flex items-center gap-1.5 text-[11px] font-mono" id="audit-filter-pills">
+          <button onclick="setAuditFilter('ALL')" data-audit="ALL" class="px-2.5 py-1 rounded-md bg-cyan-500/20 text-cyan-200 border border-cyan-500/30 cursor-pointer">ALL</button>
+          <button onclick="setAuditFilter('ASSIGN')" data-audit="ASSIGN" class="px-2.5 py-1 rounded-md bg-surface-800 text-slate-400 border border-slate-700 hover:text-white cursor-pointer">ASSIGN</button>
+          <button onclick="setAuditFilter('UPDATE')" data-audit="UPDATE" class="px-2.5 py-1 rounded-md bg-surface-800 text-slate-400 border border-slate-700 hover:text-white cursor-pointer">UPDATE</button>
+          <button onclick="setAuditFilter('REVOKE')" data-audit="REVOKE" class="px-2.5 py-1 rounded-md bg-surface-800 text-slate-400 border border-slate-700 hover:text-white cursor-pointer">REVOKE</button>
+        </div>
+      </div>
+      <div class="max-h-[340px] overflow-y-auto divide-y divide-slate-800/70" id="audit-list"></div>
+    </section>
+
+  </main>
+
+  <script>
+    const state = {
+      workload: [],
+      responsibilities: [],
+      respByStaff: {},
+      staff: [],
+      apps: [],
+      spof: [],
+      ranking: [],
+      auditLogs: [],
+      sortKey: 'total_workload_score',
+      sortDir: 'desc',
+      page: 1,
+      pageSize: 10,
+      expandedStaffIds: new Set(),
+      density: 'comfort',
+      auditFilter: 'ALL',
+    };
+
+    function esc(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function showToast(message, type = 'success') {
+      const el = document.getElementById('toast');
+      const styles = {
+        success: 'bg-emerald-950/90 border-emerald-500/40 text-emerald-200',
+        error: 'bg-rose-950/90 border-rose-500/40 text-rose-200',
+        info: 'bg-slate-900/95 border-cyan-500/40 text-cyan-200',
+      };
+      el.className = `fixed bottom-5 right-5 z-50 max-w-sm px-4 py-3 rounded-xl border shadow-2xl text-sm font-medium backdrop-blur-md ${styles[type] || styles.info}`;
+      el.textContent = message;
+      el.classList.remove('hidden');
+      clearTimeout(window.__toastTimer);
+      window.__toastTimer = setTimeout(() => el.classList.add('hidden'), 3200);
+    }
+
+    function getStatusMeta(score) {
+      if (score >= 12) {
+        return {
+          key: 'heavy',
+          label: 'Overload',
+          badgeClass: 'bg-rose-500/15 text-rose-300 border-rose-500/30',
+          barClass: 'bg-gradient-to-r from-amber-500 to-rose-500',
+          textClass: 'text-rose-300',
+        };
+      }
+      if (score >= 8) {
+        return {
+          key: 'medium',
+          label: 'Moderate',
+          badgeClass: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
+          barClass: 'bg-gradient-to-r from-cyan-500 to-amber-400',
+          textClass: 'text-amber-300',
+        };
+      }
+      return {
+        key: 'light',
+        label: 'Healthy',
+        badgeClass: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
+        barClass: 'bg-gradient-to-r from-emerald-500 to-cyan-400',
+        textClass: 'text-emerald-300',
+      };
+    }
+
+    function getRoleClass(role) {
+      const r = (role || '').toLowerCase();
+      if (r.includes('devops')) return 'bg-purple-500/15 text-purple-300 border-purple-500/30';
+      if (r.includes('senior backend')) return 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30';
+      if (r.includes('frontend')) return 'bg-sky-500/15 text-sky-300 border-sky-500/30';
+      if (r.includes('fullstack')) return 'bg-indigo-500/15 text-indigo-300 border-indigo-500/30';
+      return 'bg-slate-700/60 text-slate-300 border-slate-600/60';
+    }
+
+    function getInitials(name) {
+      const parts = (name || '').trim().split(/\s+/);
+      if (parts.length >= 2) return parts[0].charAt(0) + parts[1].charAt(0);
+      return (name || '?').slice(0, 2);
+    }
+
+    function getAvatarGradient(id) {
+      const grads = [
+        'from-cyan-500/30 to-blue-600/30 text-cyan-200 border-cyan-500/30',
+        'from-indigo-500/30 to-purple-600/30 text-indigo-200 border-indigo-500/30',
+        'from-emerald-500/30 to-teal-600/30 text-emerald-200 border-emerald-500/30',
+        'from-amber-500/30 to-orange-600/30 text-amber-200 border-amber-500/30',
+        'from-rose-500/30 to-pink-600/30 text-rose-200 border-rose-500/30',
+      ];
+      return grads[id % grads.length];
+    }
+
+    function getFilteredSortedRows() {
+      const q = document.getElementById('grid-search').value.trim().toLowerCase();
+      const dept = document.getElementById('filter-dept').value;
+      const role = document.getElementById('filter-role').value;
+      const status = document.getElementById('filter-status').value;
+
+      let rows = state.workload.filter(row => {
+        if (dept && row.department !== dept) return false;
+        if (role && row.role !== role) return false;
+        if (status && getStatusMeta(row.total_workload_score).key !== status) return false;
+        if (q) {
+          const idStr = `#${String(row.staff_id).padStart(2, '0')}`;
+          const hay = `${row.staff_id} ${idStr} ${row.full_name} ${row.role} ${row.department}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+
+      const dir = state.sortDir === 'asc' ? 1 : -1;
+      rows.sort((a, b) => {
+        const av = a[state.sortKey];
+        const bv = b[state.sortKey];
+        if (typeof av === 'number' && typeof bv === 'number') {
+          if (av !== bv) return (av - bv) * dir;
+          return a.staff_id - b.staff_id;
+        }
+        const cmp = String(av ?? '').localeCompare(String(bv ?? ''), 'th');
+        if (cmp !== 0) return cmp * dir;
+        return a.staff_id - b.staff_id;
+      });
+
+      return rows;
+    }
+
+    function populateFilterOptions() {
+      const deptSel = document.getElementById('filter-dept');
+      const roleSel = document.getElementById('filter-role');
+      const prevDept = deptSel.value;
+      const prevRole = roleSel.value;
+
+      const depts = [...new Set(state.workload.map(r => r.department))].sort();
+      const roles = [...new Set(state.workload.map(r => r.role))].sort();
+
+      deptSel.innerHTML = '<option value="">ทุกแผนก (Department)</option>' +
+        depts.map(d => `<option value="${esc(d)}">${esc(d)}</option>`).join('');
+      roleSel.innerHTML = '<option value="">ทุกตำแหน่ง (Role)</option>' +
+        roles.map(r => `<option value="${esc(r)}">${esc(r)}</option>`).join('');
+
+      deptSel.value = depts.includes(prevDept) ? prevDept : '';
+      roleSel.value = roles.includes(prevRole) ? prevRole : '';
+    }
+
+    function populateAssignDropdowns() {
+      const appSel = document.getElementById('app_id');
+      const staffSel = document.getElementById('staff_id');
+      const actorSel = document.getElementById('changed_by');
+
+      const prevApp = appSel.value;
+      const prevStaff = staffSel.value;
+      const prevActor = actorSel.value;
+
+      appSel.innerHTML = state.apps.map(a =>
+        `<option value="${a.app_id}">[${esc(a.env)}] ${esc(a.app_code)} — ${esc(a.app_name)}</option>`
+      ).join('');
+
+      const staffOpts = state.staff.map(s =>
+        `<option value="${s.staff_id}">#${String(s.staff_id).padStart(2, '0')} ${esc(s.full_name)} (${esc(s.role)})</option>`
+      ).join('');
+      staffSel.innerHTML = staffOpts;
+      actorSel.innerHTML = staffOpts;
+
+      if (prevApp && appSel.querySelector(`option[value="${prevApp}"]`)) appSel.value = prevApp;
+      if (prevStaff && staffSel.querySelector(`option[value="${prevStaff}"]`)) staffSel.value = prevStaff;
+      if (prevActor && actorSel.querySelector(`option[value="${prevActor}"]`)) actorSel.value = prevActor;
+    }
+
+    function renderKPIs() {
+      const totalStaff = state.workload.length;
+      const totalApps = state.apps.length;
+      const totalResp = state.responsibilities.length;
+      const totalScore = state.workload.reduce((acc, r) => acc + r.total_workload_score, 0);
+      const avgScore = totalStaff ? (totalScore / totalStaff).toFixed(1) : '0.0';
+      const heavyCount = state.workload.filter(r => r.total_workload_score >= 12).length;
+      const spofCount = state.spof.length;
+
+      document.getElementById('kpi-staff').textContent = totalStaff;
+      document.getElementById('kpi-apps').textContent = totalApps;
+      document.getElementById('kpi-resp').textContent = `${totalResp} รายการมอบหมาย`;
+      document.getElementById('kpi-avg').textContent = avgScore;
+      document.getElementById('kpi-heavy').textContent = heavyCount;
+      document.getElementById('kpi-spof').textContent = spofCount;
+      document.getElementById('kpi-spof').className = `text-2xl font-bold font-mono ${spofCount > 0 ? 'text-rose-300' : 'text-emerald-300'}`;
+      document.getElementById('kpi-spof-sub').textContent = spofCount > 0 ? 'ต้องการ Backup ด่วน' : 'ทุกระบบมีคนสำรองแล้ว';
+    }
+
+    function renderSPOF() {
+      const badge = document.getElementById('spof-badge');
+      const card = document.getElementById('spof-card');
+      const iconWrap = document.getElementById('spof-icon-wrap');
+      const list = document.getElementById('spof-list');
+
+      if (state.spof.length === 0) {
+        card.className = 'bg-surface-900/90 border border-emerald-500/25 rounded-2xl p-5';
+        iconWrap.className = 'w-8 h-8 rounded-lg bg-emerald-500/10 border border-emerald-500/25 flex items-center justify-center';
+        badge.className = 'px-3 py-1 text-xs font-mono font-semibold rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30';
+        badge.textContent = '0 RISK • ALL CLEAR';
+        list.innerHTML = `<div class="col-span-full py-2 text-xs text-emerald-300/90 flex items-center gap-2">
+          <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+          ไม่มีระบบเสี่ยงในขณะนี้ (ทุกระบบมี Primary และ Backup ครอบคลุมแล้ว)
+        </div>`;
+        return;
+      }
+
+      card.className = 'bg-surface-900/90 border border-rose-500/30 rounded-2xl p-5';
+      iconWrap.className = 'w-8 h-8 rounded-lg bg-rose-500/15 border border-rose-500/30 flex items-center justify-center';
+      badge.className = 'px-3 py-1 text-xs font-mono font-semibold rounded-full bg-rose-500/15 text-rose-300 border border-rose-500/30';
+      badge.textContent = `ALERT • ${state.spof.length} SPOF`;
+
+      list.innerHTML = state.spof.map(app => `
+        <div class="p-3.5 bg-rose-950/35 border border-rose-500/25 rounded-xl hover:border-rose-400/50 transition">
+          <div class="flex items-center justify-between gap-2 mb-1">
+            <span class="font-mono font-bold text-rose-200">${esc(app.app_code)}</span>
+            <div class="flex items-center gap-1.5">
+              <span class="px-1.5 py-0.5 rounded text-[10px] font-mono bg-slate-800 text-slate-300 border border-slate-700">${esc(app.env)}</span>
+              <span class="px-1.5 py-0.5 rounded text-[10px] font-mono ${app.ma_status === 'EXPIRED' ? 'bg-rose-500/20 text-rose-300' : 'bg-amber-500/20 text-amber-300'}">${esc(app.ma_status)}</span>
+            </div>
+          </div>
+          <div class="text-xs text-slate-300 truncate">${esc(app.app_name)}</div>
+          <div class="text-[11px] font-mono mt-2 text-rose-300/90">Primary: ${app.primary_count} &nbsp;|&nbsp; Backup: ${app.backup_count}</div>
+        </div>
+      `).join('');
+    }
+
+    function updateSortIndicators() {
+      document.querySelectorAll('#workload-table th.sortable').forEach(th => {
+        const col = th.getAttribute('data-col');
+        const ind = th.querySelector('.sort-ind');
+        if (!ind) return;
+        const active = col === state.sortKey || (col === 'status' && state.sortKey === 'total_workload_score');
+        if (col === state.sortKey) {
+          ind.textContent = state.sortDir === 'asc' ? '↑' : '↓';
+          ind.className = 'sort-ind ml-1 text-cyan-300';
+        } else {
+          ind.textContent = '⇅';
+          ind.className = `sort-ind ml-1 ${active ? 'text-cyan-400/60' : 'text-slate-600'}`;
+        }
+      });
+    }
+
+    function renderGrid() {
+      updateSortIndicators();
+      const filtered = getFilteredSortedRows();
+      const total = filtered.length;
+      const maxScore = Math.max(15, ...state.workload.map(r => r.total_workload_score));
+
+      document.getElementById('grid-total-pill').textContent = `${total} rows`;
+
+      const totalPages = Math.max(1, Math.ceil(total / state.pageSize));
+      if (state.page > totalPages) state.page = totalPages;
+      const startIdx = (state.page - 1) * state.pageSize;
+      const endIdx = Math.min(startIdx + state.pageSize, total);
+      const pageRows = filtered.slice(startIdx, endIdx);
+
+      const tbody = document.getElementById('workload-body');
+
+      if (pageRows.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="8" class="py-12 text-center text-slate-400 text-xs">ไม่พบข้อมูลที่ตรงกับเงื่อนไขการค้นหา</td></tr>`;
+      } else {
+        tbody.innerHTML = pageRows.map(row => {
+          const meta = getStatusMeta(row.total_workload_score);
+          const pct = Math.min(100, Math.round((row.total_workload_score / maxScore) * 100));
+          const isExpanded = state.expandedStaffIds.has(row.staff_id);
+          const assigned = state.respByStaff[row.staff_id] || [];
+
+          const mainRow = `
+            <tr class="data-row cursor-pointer ${isExpanded ? 'expanded' : ''}" onclick="toggleExpand(${row.staff_id})">
+              <td class="pl-4 pr-1 text-slate-500">
+                <svg class="w-3.5 h-3.5 transition-transform duration-150 ${isExpanded ? 'rotate-90 text-cyan-300' : ''}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="m9 18 6-6-6-6"/>
+                </svg>
+              </td>
+              <td class="px-2.5 font-mono text-slate-400">#${String(row.staff_id).padStart(2, '0')}</td>
+              <td class="px-3">
+                <div class="flex items-center gap-2.5">
+                  <div class="w-7 h-7 rounded-lg bg-gradient-to-br border flex items-center justify-center text-[11px] font-bold shrink-0 ${getAvatarGradient(row.staff_id)}">
+                    ${esc(getInitials(row.full_name))}
+                  </div>
+                  <span class="font-medium text-slate-100 whitespace-nowrap">${esc(row.full_name)}</span>
+                </div>
+              </td>
+              <td class="px-3">
+                <span class="inline-flex items-center px-2 py-0.5 rounded-md border text-[11px] font-medium whitespace-nowrap ${getRoleClass(row.role)}">
+                  ${esc(row.role)}
+                </span>
+              </td>
+              <td class="px-3 text-slate-300 whitespace-nowrap">
+                <span class="inline-flex items-center gap-1.5">
+                  <span class="w-1.5 h-1.5 rounded-full ${row.department === 'Infrastructure' ? 'bg-purple-400' : 'bg-cyan-400'}"></span>
+                  ${esc(row.department)}
+                </span>
+              </td>
+              <td class="px-3 text-center">
+                <span class="inline-flex items-center justify-center min-w-[28px] h-6 px-1.5 rounded-md bg-surface-800 border border-slate-700/80 font-mono text-slate-200">
+                  ${row.total_apps}
+                </span>
+              </td>
+              <td class="px-3">
+                <div class="flex items-center gap-2.5">
+                  <div class="flex-1 h-2 rounded-full bg-surface-800 overflow-hidden min-w-[72px]">
+                    <div class="h-full rounded-full ${meta.barClass}" style="width: ${pct}%"></div>
+                  </div>
+                  <span class="font-mono font-bold w-10 text-right ${meta.textClass}">${row.total_workload_score}</span>
+                </div>
+              </td>
+              <td class="px-3 text-center">
+                <span class="inline-flex items-center px-2 py-0.5 rounded-full border text-[10px] font-mono font-semibold uppercase tracking-wide ${meta.badgeClass}">
+                  ${meta.label}
+                </span>
+              </td>
+            </tr>
+          `;
+
+          if (!isExpanded) return mainRow;
+
+          const detailContent = assigned.length === 0
+            ? `<p class="text-slate-400 text-xs">ยังไม่มีระบบที่ได้รับมอบหมาย</p>`
+            : `<div class="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                ${assigned.map(a => `
+                  <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-surface-900 border border-slate-800 hover:border-slate-700">
+                    <div class="min-w-0">
+                      <div class="flex items-center gap-1.5">
+                        <span class="font-mono font-semibold text-cyan-200">${esc(a.app_code)}</span>
+                        <span class="px-1.5 py-0.2 rounded text-[10px] font-mono ${a.env === 'PROD' ? 'bg-rose-500/15 text-rose-300' : a.env === 'UAT' ? 'bg-amber-500/15 text-amber-300' : 'bg-emerald-500/15 text-emerald-300'}">${esc(a.env)}</span>
+                        <span class="px-1.5 py-0.2 rounded text-[10px] font-mono ${a.owner_level === 'Primary' ? 'bg-indigo-500/20 text-indigo-300' : a.owner_level === 'Backup' ? 'bg-cyan-500/20 text-cyan-300' : 'bg-slate-700/70 text-slate-300'}">${esc(a.owner_level)}</span>
+                      </div>
+                      <div class="text-[11px] text-slate-400 truncate mt-0.5">${esc(a.app_name)}</div>
+                    </div>
+                    <div class="flex items-center gap-2.5 shrink-0">
+                      <span class="font-mono text-xs text-slate-200 bg-surface-800 px-2 py-0.5 rounded border border-slate-700/80" title="น้ำหนักงาน">${a.workload_weight}/5</span>
+                      <button onclick="event.stopPropagation(); revokeResp(${a.resp_id}, '${esc(a.app_code)}', '${esc(row.full_name)}')" class="p-1.5 rounded-lg text-slate-400 hover:text-rose-300 hover:bg-rose-500/15 transition cursor-pointer" title="ถอนงานนี้">
+                        <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+                      </button>
+                    </div>
+                  </div>
+                `).join('')}
+              </div>`;
+
+          const detailRow = `
+            <tr class="bg-surface-950/75 border-b border-slate-800">
+              <td colspan="8" class="px-5 py-3.5 pl-12">
+                <div class="flex items-center justify-between mb-2">
+                  <span class="text-[11px] font-mono uppercase tracking-wider text-slate-400">Assigned Systems (${assigned.length})</span>
+                  <span class="text-[11px] text-slate-500">คลิกถังขยะเพื่อถอนงานพร้อมบันทึก Audit Log</span>
+                </div>
+                ${detailContent}
+              </td>
+            </tr>
+          `;
+
+          return mainRow + detailRow;
+        }).join('');
+      }
+
+      document.getElementById('grid-range-info').textContent =
+        total === 0 ? 'แสดง 0–0 จาก 0' : `แสดง ${startIdx + 1}–${endIdx} จาก ${total}`;
+
+      const pagEl = document.getElementById('grid-pagination');
+      let pagHtml = `
+        <button onclick="goPage(${state.page - 1})" ${state.page <= 1 ? 'disabled' : ''} class="px-2.5 py-1 rounded-md border border-slate-700/80 bg-surface-850 hover:bg-surface-700 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer">ก่อนหน้า</button>
+      `;
+      for (let p = 1; p <= totalPages; p++) {
+        const active = p === state.page;
+        pagHtml += `<button onclick="goPage(${p})" class="w-7 h-7 rounded-md font-mono text-xs border transition cursor-pointer ${active ? 'bg-cyan-500/20 border-cyan-500/40 text-cyan-200 font-bold' : 'bg-surface-850 border-slate-700/80 text-slate-400 hover:text-white'}">${p}</button>`;
+      }
+      pagHtml += `
+        <button onclick="goPage(${state.page + 1})" ${state.page >= totalPages ? 'disabled' : ''} class="px-2.5 py-1 rounded-md border border-slate-700/80 bg-surface-850 hover:bg-surface-700 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer">ถัดไป</button>
+      `;
+      pagEl.innerHTML = pagHtml;
+    }
+
+    function renderDeptRanking() {
+      const grouped = {};
+      for (const row of state.ranking) {
+        if (!grouped[row.department]) grouped[row.department] = [];
+        grouped[row.department].push(row);
+      }
+
+      const container = document.getElementById('dept-ranking-list');
+      container.innerHTML = Object.entries(grouped).map(([dept, items]) => {
+        const top = items.slice(0, 3);
+        return `
+          <div class="p-3 rounded-xl bg-surface-950/70 border border-slate-800/90">
+            <div class="text-[11px] font-mono uppercase tracking-wider text-slate-400 mb-2 flex items-center justify-between">
+              <span>${esc(dept)}</span>
+              <span>${items.length} คน</span>
+            </div>
+            <div class="space-y-1.5">
+              ${top.map(item => `
+                <div class="flex items-center justify-between gap-2">
+                  <div class="flex items-center gap-2 min-w-0">
+                    <span class="font-mono text-[11px] w-5 h-5 rounded flex items-center justify-center ${item.dept_rank === 1 ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30 font-bold' : 'bg-surface-800 text-slate-400'}">${item.dept_rank}</span>
+                    <span class="text-slate-200 truncate">${esc(item.full_name)}</span>
+                  </div>
+                  <span class="font-mono font-semibold text-cyan-300">${item.total_score}</span>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderAuditLogs() {
+      const filtered = state.auditFilter === 'ALL'
+        ? state.auditLogs
+        : state.auditLogs.filter(l => l.action_type === state.auditFilter);
+
+      const container = document.getElementById('audit-list');
+      if (filtered.length === 0) {
+        container.innerHTML = `<div class="p-6 text-center text-xs text-slate-500">ไม่พบประวัติรายการตามตัวกรองนี้</div>`;
+        return;
+      }
+
+      const badgeMap = {
+        ASSIGN: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
+        UPDATE: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
+        REVOKE: 'bg-rose-500/15 text-rose-300 border-rose-500/30',
+      };
+
+      container.innerHTML = filtered.map(log => `
+        <div class="px-5 py-3 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 hover:bg-surface-850/40 transition text-xs">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <span class="px-2 py-0.5 rounded font-mono text-[10px] font-semibold border shrink-0 ${badgeMap[log.action_type] || 'bg-slate-800 text-slate-300 border-slate-700'}">
+              ${esc(log.action_type)}
+            </span>
+            <span class="text-slate-200 truncate sm:whitespace-normal">${esc(log.detail)}</span>
+            <span class="text-slate-500 shrink-0 hidden md:inline">— ${esc(log.actor_name)}</span>
+          </div>
+          <span class="font-mono text-[11px] text-slate-500 shrink-0">${esc(log.created_at)}</span>
+        </div>
+      `).join('');
+    }
+
+    function sortBy(key) {
+      if (state.sortKey === key) {
+        state.sortDir = state.sortDir === 'asc' ? 'desc' : 'asc';
+      } else {
+        state.sortKey = key;
+        state.sortDir = ['total_workload_score', 'total_apps'].includes(key) ? 'desc' : 'asc';
+      }
+      renderGrid();
+    }
+
+    function onFilterChange() {
+      state.page = 1;
+      renderGrid();
+    }
+
+    function onPageSizeChange() {
+      state.pageSize = Number(document.getElementById('page-size').value) || 10;
+      state.page = 1;
+      renderGrid();
+    }
+
+    function goPage(p) {
+      state.page = p;
+      renderGrid();
+    }
+
+    function resetFilters() {
+      document.getElementById('grid-search').value = '';
+      document.getElementById('filter-dept').value = '';
+      document.getElementById('filter-role').value = '';
+      document.getElementById('filter-status').value = '';
+      state.page = 1;
+      state.sortKey = 'total_workload_score';
+      state.sortDir = 'desc';
+      renderGrid();
+    }
+
+    function toggleExpand(staffId) {
+      if (state.expandedStaffIds.has(staffId)) {
+        state.expandedStaffIds.delete(staffId);
+      } else {
+        state.expandedStaffIds.add(staffId);
+      }
+      renderGrid();
+    }
+
+    function toggleDensity() {
+      state.density = state.density === 'comfort' ? 'compact' : 'comfort';
+      const table = document.getElementById('workload-table');
+      table.classList.toggle('density-compact', state.density === 'compact');
+      table.classList.toggle('density-comfort', state.density === 'comfort');
+      document.getElementById('density-toggle').textContent = state.density === 'comfort' ? 'Comfort' : 'Compact';
+    }
+
+    function setAuditFilter(filter) {
+      state.auditFilter = filter;
+      document.querySelectorAll('#audit-filter-pills button').forEach(btn => {
+        const active = btn.getAttribute('data-audit') === filter;
+        btn.className = active
+          ? 'px-2.5 py-1 rounded-md bg-cyan-500/20 text-cyan-200 border border-cyan-500/30 cursor-pointer'
+          : 'px-2.5 py-1 rounded-md bg-surface-800 text-slate-400 border border-slate-700 hover:text-white cursor-pointer';
+      });
+      renderAuditLogs();
+    }
+
+    function exportFilteredCSV() {
+      const rows = getFilteredSortedRows();
+      const headers = ['staff_id', 'full_name', 'role', 'department', 'total_apps', 'total_workload_score', 'status'];
+      const lines = [headers.join(',')];
+      for (const r of rows) {
+        const status = getStatusMeta(r.total_workload_score).label;
+        const vals = [r.staff_id, r.full_name, r.role, r.department, r.total_apps, r.total_workload_score, status]
+          .map(v => `"${String(v ?? '').replace(/"/g, '""')}"`);
+        lines.push(vals.join(','));
+      }
+      const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `ops_workload_${new Date().toISOString().slice(0, 10)}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      showToast(`ส่งออกข้อมูล ${rows.length} รายการเป็น CSV เรียบร้อยแล้ว`, 'info');
+    }
+
+    async function revokeResp(respId, appCode, staffName) {
+      if (!confirm(`ยืนยันถอนสิทธิ์ ${staffName} ออกจากระบบ ${appCode}?`)) return;
+      const actorId = Number(document.getElementById('changed_by').value) || 1;
+      try {
+        const res = await fetch(`/api/responsibilities/${respId}`, {
+          method: 'DELETE',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ changed_by: actorId }),
+        });
+        const result = await res.json();
+        if (res.ok) {
+          showToast(result.message || 'ถอนงานเรียบร้อยแล้ว', 'success');
+          await loadAllData();
+        } else {
+          showToast(result.detail || 'ไม่สามารถถอนงานได้', 'error');
+        }
+      } catch {
+        showToast('เกิดข้อผิดพลาดในการเชื่อมต่อเซิร์ฟเวอร์', 'error');
+      }
+    }
+
+    async function loadAllData() {
+      const icon = document.getElementById('refresh-icon');
+      icon.classList.add('animate-spin');
+      try {
+        const [wRes, sRes, aRes, rRes, stRes, apRes, dRes] = await Promise.all([
+          fetch('/api/analytics/workload'),
+          fetch('/api/analytics/spof'),
+          fetch('/api/audit-logs?days=30'),
+          fetch('/api/responsibilities'),
+          fetch('/api/staff'),
+          fetch('/api/apps'),
+          fetch('/api/analytics/department-ranking'),
+        ]);
+
+        const [wData, sData, aData, rData, stData, apData, dData] = await Promise.all([
+          wRes.json(), sRes.json(), aRes.json(), rRes.json(), stRes.json(), apRes.json(), dRes.json()
+        ]);
+
+        state.workload = wData.data || [];
+        state.spof = sData.data || [];
+        state.auditLogs = aData.data || [];
+        state.responsibilities = rData.data || [];
+        state.staff = stData.data || [];
+        state.apps = apData.data || [];
+        state.ranking = dData.data || [];
+
+        const map = {};
+        for (const r of state.responsibilities) {
+          if (!map[r.staff_id]) map[r.staff_id] = [];
+          map[r.staff_id].push(r);
+        }
+        state.respByStaff = map;
+
+        populateFilterOptions();
+        populateAssignDropdowns();
+        renderKPIs();
+        renderSPOF();
+        renderGrid();
+        renderDeptRanking();
+        renderAuditLogs();
+
+        const now = new Date();
+        document.getElementById('last-sync').textContent = `Sync: ${now.toTimeString().slice(0, 8)}`;
+      } catch (err) {
+        console.error(err);
+        showToast('โหลดข้อมูลไม่สำเร็จ กรุณาตรวจสอบเซิร์ฟเวอร์ API', 'error');
+      } finally {
+        setTimeout(() => icon.classList.remove('animate-spin'), 300);
+      }
+    }
+
+    document.getElementById('assign-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const msgEl = document.getElementById('form-msg');
+      const payload = {
+        app_id: Number(document.getElementById('app_id').value),
+        staff_id: Number(document.getElementById('staff_id').value),
+        owner_level: document.getElementById('owner_level').value,
+        workload_weight: Number(document.getElementById('workload_weight').value),
+        changed_by: Number(document.getElementById('changed_by').value),
+      };
+
+      try {
+        const res = await fetch('/api/responsibilities', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        const result = await res.json();
+
+        if (res.ok) {
+          msgEl.className = 'text-xs text-emerald-300 font-medium';
+          msgEl.textContent = result.message;
+          showToast(result.message, 'success');
+          await loadAllData();
+        } else {
+          msgEl.className = 'text-xs text-rose-300 font-medium';
+          msgEl.textContent = result.detail || 'เกิดข้อผิดพลาด';
+          showToast(result.detail || 'เกิดข้อผิดพลาด', 'error');
+        }
+      } catch {
+        msgEl.className = 'text-xs text-rose-300 font-medium';
+        msgEl.textContent = 'ไม่สามารถเชื่อมต่อ API ได้';
+      }
+    });
+
+    loadAllData();
+  </script>
+</body>
+</html>

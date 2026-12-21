@@ -1,6 +1,7 @@
 import sqlite3
 from typing import Literal, Optional
 from fastapi import FastAPI, Depends, Query, HTTPException, status
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from app.database import get_db
 
@@ -47,6 +48,47 @@ class ResponsibilityDelete(BaseModel):
 @app.get("/", tags=["Health Check"])
 def read_root():
     return {"status": "ok", "message": "Mini Ops Registry API is running"}
+
+
+# 0. ข้อมูลอ้างอิงสำหรับ Dropdown และ Data Grid Detail
+@app.get("/api/staff", tags=["Catalog"])
+def list_staff(db: sqlite3.Connection = Depends(get_db)):
+    rows = db.execute(
+        "SELECT staff_id, full_name, role, department, is_active FROM staff WHERE is_active = 1 ORDER BY staff_id ASC;"
+    ).fetchall()
+    return {"data": [dict(row) for row in rows]}
+
+
+@app.get("/api/apps", tags=["Catalog"])
+def list_apps(db: sqlite3.Connection = Depends(get_db)):
+    rows = db.execute(
+        "SELECT app_id, app_code, app_name, env, ma_status FROM apps_catalog ORDER BY app_id ASC;"
+    ).fetchall()
+    return {"data": [dict(row) for row in rows]}
+
+
+@app.get("/api/responsibilities", tags=["Responsibilities"])
+def list_responsibilities(db: sqlite3.Connection = Depends(get_db)):
+    query = """
+        SELECT 
+            r.resp_id,
+            r.app_id,
+            a.app_code,
+            a.app_name,
+            a.env,
+            a.ma_status,
+            r.staff_id,
+            s.full_name,
+            r.owner_level,
+            r.workload_weight,
+            r.assigned_at
+        FROM responsibilities r
+        INNER JOIN apps_catalog a ON r.app_id = a.app_id
+        INNER JOIN staff s ON r.staff_id = s.staff_id
+        ORDER BY r.staff_id ASC, r.workload_weight DESC, a.app_code ASC;
+    """
+    rows = db.execute(query).fetchall()
+    return {"data": [dict(row) for row in rows]}
 
 
 # 1. เช็กภาระงานรายบุคคล (Workload Summary)
@@ -357,3 +399,4 @@ def revoke_responsibility(
         "revoked_resp_id": resp_id,
         "audit_detail": log_detail
     }
+app.mount("/ui", StaticFiles(directory="static", html=True), name="ui")
