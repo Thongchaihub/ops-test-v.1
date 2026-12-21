@@ -9,7 +9,8 @@ INSERT INTO staff (full_name, role, department, is_active) VALUES
 ('พิมพ์ชนก วัฒนา', 'Senior Backend Dev', 'Engineering', 1),
 ('อนุชา พงษ์ไพศาล', 'DevOps Engineer', 'Infrastructure', 1),
 ('ชญานิศ บุญเรือง', 'Frontend Dev', 'Engineering', 1),
-('ณัฐพล เตชะไพบูลย์', 'Frontend Dev', 'Engineering', 1);
+('ณัฐพล เตชะไพบูลย์', 'Frontend Dev', 'Engineering', 1),
+('สมชาย นำทีม', 'Team Lead', 'Engineering', 1);
 
 -- 2. เพิ่มข้อมูลระบบ 6 ระบบ
 INSERT INTO apps_catalog (app_code, app_name, env, ma_status, ma_expire_date) VALUES
