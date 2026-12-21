@@ -41,6 +41,11 @@ class ResponsibilityUpdate(BaseModel):
 class ResponsibilityDelete(BaseModel):
     changed_by: int = Field(..., gt=0, description="รหัสพนักงานผู้ทำรายการถอนงาน")
 
+class HandoverRequest(BaseModel):
+    to_staff_id: int = Field(..., gt=0, description="รหัสพนักงานผู้รับมอบงานต่อ")
+    changed_by: int = Field(..., gt=0, description="รหัสผู้ทำรายการ")
+    deactivate_source: bool = Field(default=False, description="ตั้งสถานะผู้โอนเป็นไม่ใช้งาน (Offboard)")
+
 
 # ============================================================================
 # Health Check & Analytics Endpoints (GET)
@@ -468,6 +473,81 @@ def revoke_responsibility(
     return {
         "message": "ถอนงานและบันทึกประวัติเรียบร้อยแล้ว",
         "revoked_resp_id": resp_id,
+        "audit_detail": log_detail
+    }
+@app.post("/api/staff/{staff_id}/handover", tags=["Staff"])
+def handover_responsibilities(
+    staff_id: int,
+    payload: HandoverRequest,
+    db: sqlite3.Connection = Depends(get_db)
+):
+    if staff_id == payload.to_staff_id:
+        raise HTTPException(status_code=400, detail="ไม่สามารถโอนงานให้พนักงานคนเดียวกันได้")
+
+    src = db.execute("SELECT full_name, is_active FROM staff WHERE staff_id = ?", (staff_id,)).fetchone()
+    dst = db.execute("SELECT full_name, is_active FROM staff WHERE staff_id = ?", (payload.to_staff_id,)).fetchone()
+    actor = db.execute("SELECT staff_id FROM staff WHERE staff_id = ?", (payload.changed_by,)).fetchone()
+
+    if not src:
+        raise HTTPException(status_code=404, detail="ไม่พบพนักงานผู้โอนงาน")
+    if not dst or not dst["is_active"]:
+        raise HTTPException(status_code=400, detail="ไม่พบพนักงานผู้รับงาน หรือพนักงานผู้รับพ้นสภาพแล้ว")
+    if not actor:
+        raise HTTPException(status_code=404, detail="ไม่พบข้อมูลผู้ทำรายการ (changed_by)")
+
+    src_tasks = db.execute(
+        "SELECT resp_id, app_id, owner_level, workload_weight FROM responsibilities WHERE staff_id = ?",
+        (staff_id,)
+    ).fetchall()
+
+    if not src_tasks:
+        raise HTTPException(status_code=400, detail="พนักงานคนนี้ไม่มีงานที่ต้องโอน")
+
+    moved_count = 0
+    skipped_duplicates = 0
+
+    with db:
+        for task in src_tasks:
+            dup = db.execute(
+                """
+                SELECT resp_id FROM responsibilities
+                WHERE app_id = ? AND staff_id = ? AND owner_level = ?
+                """,
+                (task["app_id"], payload.to_staff_id, task["owner_level"])
+            ).fetchone()
+
+            if dup:
+                # ถ้าคนรับมีตำแหน่งเดียวกันในระบบนั้นอยู่แล้ว ให้ลบรายการซ้ำของผู้โอนออก
+                db.execute("DELETE FROM responsibilities WHERE resp_id = ?", (task["resp_id"],))
+                skipped_duplicates += 1
+            else:
+                db.execute(
+                    "UPDATE responsibilities SET staff_id = ? WHERE resp_id = ?",
+                    (payload.to_staff_id, task["resp_id"])
+                )
+                moved_count += 1
+
+        if payload.deactivate_source:
+            db.execute("UPDATE staff SET is_active = 0 WHERE staff_id = ?", (staff_id,))
+
+        status_note = " และปิดสถานะพนักงาน" if payload.deactivate_source else ""
+        log_detail = (
+            f"โอนงานจาก {src['full_name']} ให้ {dst['full_name']} "
+            f"(ย้ายสำเร็จ {moved_count} งาน, ข้ามงานซ้ำ {skipped_duplicates} งาน{status_note})"
+        )
+        db.execute(
+            """
+            INSERT INTO audit_logs (target_table, action_type, detail, changed_by)
+            VALUES (?, ?, ?, ?)
+            """,
+            ("responsibilities", "HANDOVER", log_detail, payload.changed_by)
+        )
+
+    return {
+        "message": "โอนงานและบันทึกประวัติเรียบร้อยแล้ว",
+        "moved_count": moved_count,
+        "skipped_duplicates": skipped_duplicates,
+        "deactivated": payload.deactivate_source,
         "audit_detail": log_detail
     }
 app.mount("/ui", StaticFiles(directory="static", html=True), name="ui")

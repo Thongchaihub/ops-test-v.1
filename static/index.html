@@ -329,7 +329,13 @@
             </div>
 
             <div>
-              <label class="block text-slate-300 font-medium mb-1.5">เลือกพนักงาน (Assignee)</label>
+              <div class="flex items-center justify-between gap-2 mb-1.5">
+                <label class="block text-slate-300 font-medium">เลือกพนักงาน (Assignee)</label>
+                <div id="lowest-load-suggestion" class="hidden inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-[10px] text-emerald-300">
+                  <span id="lowest-load-label"></span>
+                  <button type="button" onclick="applySuggestedStaff()" class="font-mono font-semibold underline hover:text-emerald-100 cursor-pointer">เลือก</button>
+                </div>
+              </div>
               <select id="staff_id" required class="w-full bg-surface-850 border border-slate-700/90 rounded-lg px-3 py-2 text-slate-100 focus:outline-none focus:border-cyan-500/70 focus:ring-1 focus:ring-cyan-500/40"></select>
             </div>
 
@@ -360,6 +366,47 @@
               บันทึกการมอบหมายงาน
             </button>
             <p id="form-msg" class="text-xs min-h-[18px]"></p>
+          </form>
+        </div>
+
+        <!-- Offboarding Handover Card -->
+        <div class="bg-surface-900/95 border border-slate-800 rounded-2xl p-5 shadow-xl shadow-black/25">
+          <div class="flex items-center gap-2.5 mb-3.5">
+            <div class="w-8 h-8 rounded-lg bg-amber-500/15 border border-amber-500/30 flex items-center justify-center">
+              <svg class="w-4 h-4 text-amber-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M17 1l4 4-4 4"/><path stroke-linecap="round" stroke-linejoin="round" d="M3 11V9a4 4 0 0 1 4-4h14"/><path stroke-linecap="round" stroke-linejoin="round" d="M7 23l-4-4 4-4"/><path stroke-linecap="round" stroke-linejoin="round" d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+            </div>
+            <div>
+              <h2 class="text-sm font-semibold text-white">โอนงาน (Handover)</h2>
+              <p class="text-xs text-slate-400">ย้ายภาระงานทั้งหมดไปยังผู้รับช่วงต่อใน Transaction เดียว</p>
+            </div>
+          </div>
+
+          <form id="handover-form" class="space-y-3 text-xs">
+            <div class="grid grid-cols-2 gap-2.5">
+              <div>
+                <label class="block text-slate-300 font-medium mb-1">จากพนักงาน (From)</label>
+                <select id="handover_from" required class="w-full bg-surface-850 border border-slate-700/90 rounded-lg px-2.5 py-2 text-slate-100 focus:outline-none focus:border-amber-500/70"></select>
+              </div>
+              <div>
+                <label class="block text-slate-300 font-medium mb-1">ไปยังพนักงาน (To)</label>
+                <select id="handover_to" required class="w-full bg-surface-850 border border-slate-700/90 rounded-lg px-2.5 py-2 text-slate-100 focus:outline-none focus:border-amber-500/70"></select>
+              </div>
+            </div>
+
+            <div>
+              <label class="block text-slate-300 font-medium mb-1">ผู้ทำรายการ (Changed By)</label>
+              <select id="handover_changed_by" required class="w-full bg-surface-850 border border-slate-700/90 rounded-lg px-2.5 py-2 text-slate-100 focus:outline-none focus:border-amber-500/70"></select>
+            </div>
+
+            <label class="flex items-center gap-2 text-slate-300 cursor-pointer select-none pt-0.5">
+              <input type="checkbox" id="handover_deactivate" class="w-3.5 h-3.5 rounded accent-amber-400 cursor-pointer" />
+              <span>ปิดสถานะพนักงานผู้โอน (is_active = 0)</span>
+            </label>
+
+            <button type="submit" class="w-full py-2 px-4 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border border-amber-500/35 font-semibold text-xs transition cursor-pointer">
+              ยืนยันการโอนงาน
+            </button>
+            <p id="handover-msg" class="text-xs min-h-[16px]"></p>
           </form>
         </div>
 
@@ -417,6 +464,7 @@
       responsibilities: [],
       respByStaff: {},
       staff: [],
+      suggestedStaffId: null,
       apps: [],
       appsDetail: [],
       activeTab: 'workload',
@@ -569,6 +617,12 @@
       const prevApp = appSel.value;
       const prevStaff = staffSel.value;
       const prevActor = actorSel.value;
+      const fromSel = document.getElementById('handover_from');
+      const toSel = document.getElementById('handover_to');
+      const hActorSel = document.getElementById('handover_changed_by');
+      const prevFrom = fromSel.value;
+      const prevTo = toSel.value;
+      const prevHActor = hActorSel.value;
 
       appSel.innerHTML = state.apps.map(a =>
         `<option value="${a.app_id}">[${esc(a.env)}] ${esc(a.app_code)} — ${esc(a.app_name)}</option>`
@@ -579,10 +633,40 @@
       ).join('');
       staffSel.innerHTML = staffOpts;
       actorSel.innerHTML = staffOpts;
+      fromSel.innerHTML = staffOpts;
+      toSel.innerHTML = staffOpts;
+      hActorSel.innerHTML = staffOpts;
 
       if (prevApp && appSel.querySelector(`option[value="${prevApp}"]`)) appSel.value = prevApp;
       if (prevStaff && staffSel.querySelector(`option[value="${prevStaff}"]`)) staffSel.value = prevStaff;
       if (prevActor && actorSel.querySelector(`option[value="${prevActor}"]`)) actorSel.value = prevActor;
+      if (prevFrom && fromSel.querySelector(`option[value="${prevFrom}"]`)) fromSel.value = prevFrom;
+      if (prevTo && toSel.querySelector(`option[value="${prevTo}"]`)) toSel.value = prevTo;
+      if (prevHActor && hActorSel.querySelector(`option[value="${prevHActor}"]`)) hActorSel.value = prevHActor;
+      if (!prevTo && state.staff.length > 1) toSel.value = state.staff[1].staff_id;
+    }
+
+    function renderLowestLoadSuggestion() {
+      const box = document.getElementById('lowest-load-suggestion');
+      const label = document.getElementById('lowest-load-label');
+      if (!state.workload.length) {
+        state.suggestedStaffId = null;
+        box.classList.add('hidden');
+        return;
+      }
+      const lowest = [...state.workload].sort((a, b) =>
+        a.total_workload_score - b.total_workload_score || a.total_apps - b.total_apps || a.staff_id - b.staff_id
+      )[0];
+      state.suggestedStaffId = lowest.staff_id;
+      label.textContent = `แนะนำ: ${lowest.full_name} (${lowest.total_workload_score} pts)`;
+      box.classList.remove('hidden');
+    }
+
+    function applySuggestedStaff() {
+      if (!state.suggestedStaffId) return;
+      const sel = document.getElementById('staff_id');
+      sel.value = String(state.suggestedStaffId);
+      showToast('เลือกพนักงานที่มีภาระงานน้อยที่สุดแล้ว', 'info');
     }
 
     function switchTab(tab) {
@@ -1083,6 +1167,7 @@
 
         populateFilterOptions();
         populateAssignDropdowns();
+        renderLowestLoadSuggestion();
         renderKPIs();
         renderSPOF();
         renderGrid();
@@ -1128,6 +1213,49 @@
           msgEl.className = 'text-xs text-rose-300 font-medium';
           msgEl.textContent = result.detail || 'เกิดข้อผิดพลาด';
           showToast(result.detail || 'เกิดข้อผิดพลาด', 'error');
+        }
+      } catch {
+        msgEl.className = 'text-xs text-rose-300 font-medium';
+        msgEl.textContent = 'ไม่สามารถเชื่อมต่อ API ได้';
+      }
+    });
+
+    document.getElementById('handover-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const msgEl = document.getElementById('handover-msg');
+      const fromId = Number(document.getElementById('handover_from').value);
+      const toId = Number(document.getElementById('handover_to').value);
+      const changedBy = Number(document.getElementById('handover_changed_by').value);
+      const deactivate = document.getElementById('handover_deactivate').checked;
+
+      if (fromId === toId) {
+        msgEl.className = 'text-xs text-rose-300 font-medium';
+        msgEl.textContent = 'ผู้โอนและผู้รับงานต้องไม่ใช่คนเดียวกัน';
+        return;
+      }
+
+      try {
+        const res = await fetch(`/api/staff/${fromId}/handover`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            to_staff_id: toId,
+            changed_by: changedBy,
+            deactivate_source: deactivate,
+          }),
+        });
+        const result = await res.json();
+
+        if (res.ok) {
+          msgEl.className = 'text-xs text-emerald-300 font-medium';
+          msgEl.textContent = result.message || 'โอนงานเรียบร้อยแล้ว';
+          showToast(result.message || 'โอนงานเรียบร้อยแล้ว', 'success');
+          document.getElementById('handover_deactivate').checked = false;
+          await loadAllData();
+        } else {
+          msgEl.className = 'text-xs text-rose-300 font-medium';
+          msgEl.textContent = result.detail || 'เกิดข้อผิดพลาดในการโอนงาน';
+          showToast(result.detail || 'เกิดข้อผิดพลาดในการโอนงาน', 'error');
         }
       } catch {
         msgEl.className = 'text-xs text-rose-300 font-medium';
