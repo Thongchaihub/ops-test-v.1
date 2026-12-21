@@ -46,6 +46,12 @@ class HandoverRequest(BaseModel):
     changed_by: int = Field(..., gt=0, description="รหัสผู้ทำรายการ")
     deactivate_source: bool = Field(default=False, description="ตั้งสถานะผู้โอนเป็นไม่ใช้งาน (Offboard)")
 
+class HandoverRequest(BaseModel):
+    to_staff_id: int = Field(..., gt=0, description="รหัสพนักงานผู้รับมอบงานต่อ")
+    changed_by: int = Field(..., gt=0, description="รหัสผู้ทำรายการ")
+    deactivate_source: bool = Field(default=False, description="ตั้งสถานะผู้โอนเป็นไม่ใช้งาน (Offboard)")
+    resp_ids: Optional[list[int]] = Field(default=None, description="รายการ resp_id ที่ต้องการโอน (ถ้าว่างจะโอนทั้งหมด)")
+
 
 # ============================================================================
 # Health Check & Analytics Endpoints (GET)
@@ -495,10 +501,21 @@ def handover_responsibilities(
     if not actor:
         raise HTTPException(status_code=404, detail="ไม่พบข้อมูลผู้ทำรายการ (changed_by)")
 
-    src_tasks = db.execute(
-        "SELECT resp_id, app_id, owner_level, workload_weight FROM responsibilities WHERE staff_id = ?",
-        (staff_id,)
-    ).fetchall()
+    if payload.resp_ids:
+        placeholders = ",".join("?" for _ in payload.resp_ids)
+        src_tasks = db.execute(
+            f"""
+            SELECT resp_id, app_id, owner_level, workload_weight
+            FROM responsibilities
+            WHERE staff_id = ? AND resp_id IN ({placeholders})
+            """,
+            (staff_id, *payload.resp_ids)
+        ).fetchall()
+    else:
+        src_tasks = db.execute(
+            "SELECT resp_id, app_id, owner_level, workload_weight FROM responsibilities WHERE staff_id = ?",
+            (staff_id,)
+        ).fetchall()
 
     if not src_tasks:
         raise HTTPException(status_code=400, detail="พนักงานคนนี้ไม่มีงานที่ต้องโอน")
@@ -540,7 +557,7 @@ def handover_responsibilities(
             INSERT INTO audit_logs (target_table, action_type, detail, changed_by)
             VALUES (?, ?, ?, ?)
             """,
-            ("responsibilities", "HANDOVER", log_detail, payload.changed_by)
+            ("responsibilities", "UPDATE", log_detail, payload.changed_by)
         )
 
     return {

@@ -385,12 +385,20 @@
             <div class="grid grid-cols-2 gap-2.5">
               <div>
                 <label class="block text-slate-300 font-medium mb-1">จากพนักงาน (From)</label>
-                <select id="handover_from" required class="w-full bg-surface-850 border border-slate-700/90 rounded-lg px-2.5 py-2 text-slate-100 focus:outline-none focus:border-amber-500/70"></select>
+                <select id="handover_from" required onchange="renderHandoverRespList()" class="w-full bg-surface-850 border border-slate-700/90 rounded-lg px-2.5 py-2 text-slate-100 focus:outline-none focus:border-amber-500/70"></select>
               </div>
               <div>
                 <label class="block text-slate-300 font-medium mb-1">ไปยังพนักงาน (To)</label>
                 <select id="handover_to" required class="w-full bg-surface-850 border border-slate-700/90 rounded-lg px-2.5 py-2 text-slate-100 focus:outline-none focus:border-amber-500/70"></select>
               </div>
+            </div>
+
+            <div>
+              <div class="flex items-center justify-between mb-1">
+                <label class="block text-slate-300 font-medium">เลือกงานที่ต้องการโอน</label>
+                <span class="text-[10px] text-slate-500">ไม่เลือก = โอนทั้งหมด</span>
+              </div>
+              <div id="handover-resp-list" class="max-h-36 overflow-y-auto space-y-1.5 p-2 rounded-lg bg-surface-950/70 border border-slate-800"></div>
             </div>
 
             <div>
@@ -644,6 +652,29 @@
       if (prevTo && toSel.querySelector(`option[value="${prevTo}"]`)) toSel.value = prevTo;
       if (prevHActor && hActorSel.querySelector(`option[value="${prevHActor}"]`)) hActorSel.value = prevHActor;
       if (!prevTo && state.staff.length > 1) toSel.value = state.staff[1].staff_id;
+      renderHandoverRespList();
+    }
+
+    function renderHandoverRespList() {
+      const fromId = Number(document.getElementById('handover_from').value);
+      const container = document.getElementById('handover-resp-list');
+      const items = state.respByStaff[fromId] || [];
+
+      if (items.length === 0) {
+        container.innerHTML = '<div class="text-[11px] text-slate-500 py-1 text-center">พนักงานคนนี้ยังไม่มีงานที่รับผิดชอบ</div>';
+        return;
+      }
+
+      container.innerHTML = items.map(a => `
+        <label class="flex items-center justify-between gap-2 px-2 py-1.5 rounded-md bg-surface-900 border border-slate-800 hover:border-amber-500/40 cursor-pointer select-none">
+          <div class="flex items-center gap-2 min-w-0">
+            <input type="checkbox" name="handover_resp_id" value="${a.resp_id}" class="w-3.5 h-3.5 rounded accent-amber-400 cursor-pointer shrink-0" />
+            <span class="font-mono text-[11px] text-cyan-200 font-semibold">${esc(a.app_code)}</span>
+            <span class="px-1.5 py-0.2 rounded text-[10px] font-mono bg-slate-800 text-slate-300">${esc(a.owner_level)}</span>
+          </div>
+          <span class="font-mono text-[10px] text-slate-400 shrink-0">${a.workload_weight}/5</span>
+        </label>
+      `).join('');
     }
 
     function renderLowestLoadSuggestion() {
@@ -1214,11 +1245,11 @@
           msgEl.textContent = result.detail || 'เกิดข้อผิดพลาด';
           showToast(result.detail || 'เกิดข้อผิดพลาด', 'error');
         }
-      } catch {
-        msgEl.className = 'text-xs text-rose-300 font-medium';
-        msgEl.textContent = 'ไม่สามารถเชื่อมต่อ API ได้';
-      }
-    });
+      } catch (err) {
+     msgEl.className = 'text-xs text-rose-300 font-medium';
+     msgEl.textContent = 'Error: ' + err.message;
+   }
+ });
 
     document.getElementById('handover-form').addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -1227,6 +1258,8 @@
       const toId = Number(document.getElementById('handover_to').value);
       const changedBy = Number(document.getElementById('handover_changed_by').value);
       const deactivate = document.getElementById('handover_deactivate').checked;
+      const checkedRespIds = [...document.querySelectorAll('input[name="handover_resp_id"]:checked')]
+        .map(el => Number(el.value));
 
       if (fromId === toId) {
         msgEl.className = 'text-xs text-rose-300 font-medium';
@@ -1242,6 +1275,7 @@
             to_staff_id: toId,
             changed_by: changedBy,
             deactivate_source: deactivate,
+            resp_ids: checkedRespIds.length > 0 ? checkedRespIds : null,
           }),
         });
         const result = await res.json();
