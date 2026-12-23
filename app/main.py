@@ -53,6 +53,28 @@ class HandoverRequest(BaseModel):
     resp_ids: Optional[list[int]] = Field(default=None, description="รายการ resp_id ที่ต้องการโอน (ถ้าว่างจะโอนทั้งหมด)")
 
 
+class AppMAUpdate(BaseModel):
+    ma_status: Literal["ACTIVE", "EXPIRED", "PENDING"]
+    ma_expire_date: Optional[str] = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+    changed_by: int = Field(..., gt=0)
+
+
+class StaffCreate(BaseModel):
+    full_name: str = Field(..., min_length=1, max_length=100)
+    role: str = Field(..., min_length=1, max_length=50)
+    department: str = Field(..., min_length=1, max_length=50)
+    changed_by: int = Field(..., gt=0)
+
+
+class AppCreate(BaseModel):
+    app_code: str = Field(..., min_length=1, max_length=20)
+    app_name: str = Field(..., min_length=1, max_length=100)
+    env: Literal["PROD", "UAT", "DEV"]
+    ma_status: Literal["ACTIVE", "EXPIRED", "PENDING"]
+    ma_expire_date: Optional[str] = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+    changed_by: int = Field(..., gt=0)
+
+
 # ============================================================================
 # Health Check & Analytics Endpoints (GET)
 # ============================================================================
@@ -567,4 +589,142 @@ def handover_responsibilities(
         "deactivated": payload.deactivate_source,
         "audit_detail": log_detail
     }
+
+
+@app.patch("/api/apps/{app_id}/ma", tags=["Catalog"])
+def update_app_ma(
+    app_id: int,
+    payload: AppMAUpdate,
+    db: sqlite3.Connection = Depends(get_db)
+):
+    existing = db.execute(
+        "SELECT app_id, app_code, ma_status, ma_expire_date FROM apps_catalog WHERE app_id = ?",
+        (app_id,)
+    ).fetchone()
+    if not existing:
+        raise HTTPException(status_code=404, detail="ไม่พบข้อมูลระบบ (app_id) ที่ระบุ")
+
+    actor = db.execute(
+        "SELECT staff_id FROM staff WHERE staff_id = ?",
+        (payload.changed_by,)
+    ).fetchone()
+    if not actor:
+        raise HTTPException(status_code=404, detail="ไม่พบข้อมูลผู้ทำรายการ (changed_by)")
+
+    log_detail = (
+        f"ต่ออายุ/อัปเดต MA ระบบ {existing['app_code']} "
+        f"(สถานะ: {existing['ma_status']} -> {payload.ma_status}, "
+        f"วันหมดอายุ: {existing['ma_expire_date'] or '-'} -> {payload.ma_expire_date or '-'})"
+    )
+    with db:
+        db.execute(
+            "UPDATE apps_catalog SET ma_status = ?, ma_expire_date = ? WHERE app_id = ?",
+            (payload.ma_status, payload.ma_expire_date, app_id),
+        )
+        db.execute(
+            """
+            INSERT INTO audit_logs (target_table, action_type, detail, changed_by)
+            VALUES (?, ?, ?, ?)
+            """,
+            ("apps_catalog", "UPDATE", log_detail, payload.changed_by),
+        )
+
+    return {
+        "message": "อัปเดตข้อมูล MA เรียบร้อยแล้ว",
+        "app_id": app_id,
+        "audit_detail": log_detail
+    }
+
+
+@app.post("/api/staff", status_code=status.HTTP_201_CREATED, tags=["Catalog"])
+def create_staff(
+    payload: StaffCreate,
+    db: sqlite3.Connection = Depends(get_db)
+):
+    actor = db.execute(
+        "SELECT staff_id FROM staff WHERE staff_id = ?",
+        (payload.changed_by,)
+    ).fetchone()
+    if not actor:
+        raise HTTPException(status_code=404, detail="ไม่พบข้อมูลผู้ทำรายการ (changed_by)")
+
+    full_name = payload.full_name.strip()
+    role = payload.role.strip()
+    department = payload.department.strip()
+    if not full_name or not role or not department:
+        raise HTTPException(status_code=400, detail="กรุณากรอกข้อมูลพนักงานให้ครบถ้วน")
+
+    log_detail = f"เพิ่มพนักงานใหม่: {full_name} ({role}, แผนก {department})"
+    with db:
+        cursor = db.execute(
+            "INSERT INTO staff (full_name, role, department) VALUES (?, ?, ?)",
+            (full_name, role, department),
+        )
+        new_staff_id = cursor.lastrowid
+        db.execute(
+            """
+            INSERT INTO audit_logs (target_table, action_type, detail, changed_by)
+            VALUES (?, ?, ?, ?)
+            """,
+            ("staff", "ASSIGN", log_detail, payload.changed_by),
+        )
+
+    return {
+        "message": "เพิ่มพนักงานใหม่เรียบร้อยแล้ว",
+        "staff_id": new_staff_id,
+        "audit_detail": log_detail
+    }
+
+
+@app.post("/api/apps", status_code=status.HTTP_201_CREATED, tags=["Catalog"])
+def create_app(
+    payload: AppCreate,
+    db: sqlite3.Connection = Depends(get_db)
+):
+    actor = db.execute(
+        "SELECT staff_id FROM staff WHERE staff_id = ?",
+        (payload.changed_by,)
+    ).fetchone()
+    if not actor:
+        raise HTTPException(status_code=404, detail="ไม่พบข้อมูลผู้ทำรายการ (changed_by)")
+
+    app_code = payload.app_code.strip().upper()
+    app_name = payload.app_name.strip()
+    if not app_code or not app_name:
+        raise HTTPException(status_code=400, detail="กรุณากรอกรหัสและชื่อระบบให้ครบถ้วน")
+
+    log_detail = (
+        f"เพิ่มระบบใหม่: {app_code} — {app_name} "
+        f"({payload.env}, MA: {payload.ma_status}, หมดอายุ: {payload.ma_expire_date or '-'})"
+    )
+    try:
+        with db:
+            cursor = db.execute(
+                """
+                INSERT INTO apps_catalog (app_code, app_name, env, ma_status, ma_expire_date)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (app_code, app_name, payload.env, payload.ma_status, payload.ma_expire_date),
+            )
+            new_app_id = cursor.lastrowid
+            db.execute(
+                """
+                INSERT INTO audit_logs (target_table, action_type, detail, changed_by)
+                VALUES (?, ?, ?, ?)
+                """,
+                ("apps_catalog", "ASSIGN", log_detail, payload.changed_by),
+            )
+    except sqlite3.IntegrityError:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"รหัสระบบ {app_code} มีอยู่ในระบบแล้ว"
+        )
+
+    return {
+        "message": "เพิ่มระบบใหม่เรียบร้อยแล้ว",
+        "app_id": new_app_id,
+        "audit_detail": log_detail
+    }
+
+
 app.mount("/ui", StaticFiles(directory="static", html=True), name="ui")

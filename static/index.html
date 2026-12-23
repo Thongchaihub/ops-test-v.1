@@ -225,6 +225,9 @@
             <p class="text-xs text-slate-400 mt-0.5">Data Grid — ค้นหา, กรอง, เรียงลำดับ และคลิกที่แถวเพื่อดู/จัดการระบบที่รับผิดชอบ</p>
           </div>
           <div class="flex items-center gap-2">
+            <button onclick="openModal('staff-modal')" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 border border-emerald-500/30 transition cursor-pointer">
+              + เพิ่มพนักงาน
+            </button>
             <button id="density-toggle" onclick="toggleDensity()" class="px-2.5 py-1.5 rounded-lg text-xs font-mono bg-surface-800 hover:bg-surface-700 text-slate-300 border border-slate-700/80 transition cursor-pointer" title="สลับความหนาแน่นแถว">
               Comfort
             </button>
@@ -458,13 +461,135 @@
             <h2 class="text-base font-semibold text-white">App Catalog &amp; MA Expiry</h2>
             <p class="text-xs text-slate-400 mt-0.5">รายชื่อผู้ดูแล Primary / Backup / Reviewer และแจ้งเตือนสัญญา MA ใกล้หมดอายุ (ภายใน 30 วัน)</p>
           </div>
-          <span id="ma-warning-summary" class="px-3 py-1 rounded-full text-xs font-mono bg-slate-800 text-slate-300 border border-slate-700">--</span>
+          <div class="flex items-center gap-2">
+            <button onclick="openModal('app-modal')" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-200 border border-cyan-500/30 transition cursor-pointer">
+              + เพิ่มระบบ
+            </button>
+            <span id="ma-warning-summary" class="px-3 py-1 rounded-full text-xs font-mono bg-slate-800 text-slate-300 border border-slate-700">--</span>
+          </div>
         </div>
         <div id="apps-detail-grid" class="p-5 grid grid-cols-1 lg:grid-cols-2 gap-4"></div>
       </div>
     </section>
 
   </main>
+
+  <!-- MA Renewal Modal -->
+  <div id="ma-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
+    <div class="w-full max-w-sm bg-surface-900 border border-slate-700 rounded-2xl p-5 shadow-2xl space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="text-sm font-semibold text-white">ต่ออายุ MA — <span id="ma-modal-code" class="font-mono text-cyan-300"></span></h3>
+        <button onclick="closeModal('ma-modal')" class="text-slate-400 hover:text-white text-lg leading-none cursor-pointer">&times;</button>
+      </div>
+      <form id="ma-form" class="space-y-3 text-xs">
+        <input type="hidden" id="ma_app_id" />
+        <div>
+          <label class="block text-slate-300 font-medium mb-1">สถานะ MA</label>
+          <select id="ma_status_input" required class="w-full bg-surface-850 border border-slate-700 rounded-lg px-3 py-2 text-slate-100 focus:outline-none focus:border-cyan-500/70">
+            <option value="ACTIVE">ACTIVE</option>
+            <option value="PENDING">PENDING</option>
+            <option value="EXPIRED">EXPIRED</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-slate-300 font-medium mb-1">วันหมดอายุ MA</label>
+          <input type="date" id="ma_expire_input" class="w-full bg-surface-850 border border-slate-700 rounded-lg px-3 py-2 text-slate-100 focus:outline-none focus:border-cyan-500/70" />
+        </div>
+        <div>
+          <label class="block text-slate-300 font-medium mb-1">ผู้ทำรายการ (Changed By)</label>
+          <select id="ma_changed_by" required class="w-full bg-surface-850 border border-slate-700 rounded-lg px-3 py-2 text-slate-100 focus:outline-none focus:border-cyan-500/70"></select>
+        </div>
+        <div class="flex justify-end gap-2 pt-1">
+          <button type="button" onclick="closeModal('ma-modal')" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer">ยกเลิก</button>
+          <button type="submit" class="px-3.5 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-semibold cursor-pointer">บันทึก</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Add Staff Modal -->
+  <div id="staff-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
+    <div class="w-full max-w-sm bg-surface-900 border border-slate-700 rounded-2xl p-5 shadow-2xl space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="text-sm font-semibold text-white">เพิ่มพนักงานใหม่</h3>
+        <button onclick="closeModal('staff-modal')" class="text-slate-400 hover:text-white text-lg leading-none cursor-pointer">&times;</button>
+      </div>
+      <form id="staff-form" class="space-y-3 text-xs">
+        <div>
+          <label class="block text-slate-300 font-medium mb-1">ชื่อ-นามสกุล</label>
+          <input type="text" id="new_staff_name" required maxlength="100" class="w-full bg-surface-850 border border-slate-700 rounded-lg px-3 py-2 text-slate-100 focus:outline-none focus:border-emerald-500/70" />
+        </div>
+        <div>
+          <label class="block text-slate-300 font-medium mb-1">ตำแหน่ง (Role)</label>
+          <input type="text" id="new_staff_role" required maxlength="50" placeholder="เช่น Backend Dev, DevOps" class="w-full bg-surface-850 border border-slate-700 rounded-lg px-3 py-2 text-slate-100 focus:outline-none focus:border-emerald-500/70" />
+        </div>
+        <div>
+          <label class="block text-slate-300 font-medium mb-1">แผนก (Department)</label>
+          <input type="text" id="new_staff_dept" required maxlength="50" placeholder="เช่น Engineering, Infrastructure" class="w-full bg-surface-850 border border-slate-700 rounded-lg px-3 py-2 text-slate-100 focus:outline-none focus:border-emerald-500/70" />
+        </div>
+        <div>
+          <label class="block text-slate-300 font-medium mb-1">ผู้ทำรายการ (Changed By)</label>
+          <select id="staff_changed_by" required class="w-full bg-surface-850 border border-slate-700 rounded-lg px-3 py-2 text-slate-100 focus:outline-none focus:border-emerald-500/70"></select>
+        </div>
+        <div class="flex justify-end gap-2 pt-1">
+          <button type="button" onclick="closeModal('staff-modal')" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer">ยกเลิก</button>
+          <button type="submit" class="px-3.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold cursor-pointer">บันทึก</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Add App Modal -->
+  <div id="app-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
+    <div class="w-full max-w-sm bg-surface-900 border border-slate-700 rounded-2xl p-5 shadow-2xl space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="text-sm font-semibold text-white">เพิ่มระบบใหม่</h3>
+        <button onclick="closeModal('app-modal')" class="text-slate-400 hover:text-white text-lg leading-none cursor-pointer">&times;</button>
+      </div>
+      <form id="app-form" class="space-y-3 text-xs">
+        <div class="grid grid-cols-2 gap-2.5">
+          <div>
+            <label class="block text-slate-300 font-medium mb-1">รหัสระบบ</label>
+            <input type="text" id="new_app_code" required maxlength="20" placeholder="เช่น OPS-CORE" class="w-full bg-surface-850 border border-slate-700 rounded-lg px-3 py-2 text-slate-100 font-mono focus:outline-none focus:border-cyan-500/70" />
+          </div>
+          <div>
+            <label class="block text-slate-300 font-medium mb-1">Environment</label>
+            <select id="new_app_env" required class="w-full bg-surface-850 border border-slate-700 rounded-lg px-3 py-2 text-slate-100 focus:outline-none focus:border-cyan-500/70">
+              <option value="PROD">PROD</option>
+              <option value="UAT">UAT</option>
+              <option value="DEV">DEV</option>
+            </select>
+          </div>
+        </div>
+        <div>
+          <label class="block text-slate-300 font-medium mb-1">ชื่อระบบ</label>
+          <input type="text" id="new_app_name" required maxlength="100" class="w-full bg-surface-850 border border-slate-700 rounded-lg px-3 py-2 text-slate-100 focus:outline-none focus:border-cyan-500/70" />
+        </div>
+        <div class="grid grid-cols-2 gap-2.5">
+          <div>
+            <label class="block text-slate-300 font-medium mb-1">สถานะ MA</label>
+            <select id="new_app_ma_status" required class="w-full bg-surface-850 border border-slate-700 rounded-lg px-3 py-2 text-slate-100 focus:outline-none focus:border-cyan-500/70">
+              <option value="ACTIVE">ACTIVE</option>
+              <option value="PENDING">PENDING</option>
+              <option value="EXPIRED">EXPIRED</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-slate-300 font-medium mb-1">วันหมดอายุ MA</label>
+            <input type="date" id="new_app_ma_expire" class="w-full bg-surface-850 border border-slate-700 rounded-lg px-3 py-2 text-slate-100 focus:outline-none focus:border-cyan-500/70" />
+          </div>
+        </div>
+        <div>
+          <label class="block text-slate-300 font-medium mb-1">ผู้ทำรายการ (Changed By)</label>
+          <select id="app_changed_by" required class="w-full bg-surface-850 border border-slate-700 rounded-lg px-3 py-2 text-slate-100 focus:outline-none focus:border-cyan-500/70"></select>
+        </div>
+        <div class="flex justify-end gap-2 pt-1">
+          <button type="button" onclick="closeModal('app-modal')" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer">ยกเลิก</button>
+          <button type="submit" class="px-3.5 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-semibold cursor-pointer">บันทึก</button>
+        </div>
+      </form>
+    </div>
+  </div>
 
   <script>
     const state = {
@@ -645,6 +770,12 @@
       fromSel.innerHTML = staffOpts;
       toSel.innerHTML = staffOpts;
       hActorSel.innerHTML = staffOpts;
+      ['ma_changed_by', 'staff_changed_by', 'app_changed_by'].forEach(id => {
+        const el = document.getElementById(id);
+        const prev = el.value;
+        el.innerHTML = staffOpts;
+        if (prev && el.querySelector(`option[value="${prev}"]`)) el.value = prev;
+      });
 
       if (prevApp && appSel.querySelector(`option[value="${prevApp}"]`)) appSel.value = prevApp;
       if (prevStaff && staffSel.querySelector(`option[value="${prevStaff}"]`)) staffSel.value = prevStaff;
@@ -762,10 +893,15 @@
               <span class="px-2 py-0.5 rounded-full border text-[10px] font-mono font-semibold ${meta.cls}">${meta.label}</span>
             </div>
 
-            <div class="flex flex-wrap items-center gap-3 text-[11px] font-mono text-slate-400 border-y border-slate-800/80 py-2">
-              <span>MA: <strong class="text-slate-200">${esc(app.ma_status)}</strong></span>
-              <span>Expire: <strong class="text-slate-200">${esc(app.ma_expire_date || '-')}</strong></span>
-              <span class="${app.ma_expiry_flag === 'EXPIRED' ? 'text-rose-300' : app.ma_expiry_flag === 'EXPIRING_SOON' ? 'text-amber-300' : 'text-emerald-300'}">${dayText}</span>
+            <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-slate-400 border-y border-slate-800/80 py-2">
+              <div class="flex flex-wrap items-center gap-3">
+                <span>MA: <strong class="text-slate-200">${esc(app.ma_status)}</strong></span>
+                <span>Expire: <strong class="text-slate-200">${esc(app.ma_expire_date || '-')}</strong></span>
+                <span class="${app.ma_expiry_flag === 'EXPIRED' ? 'text-rose-300' : app.ma_expiry_flag === 'EXPIRING_SOON' ? 'text-amber-300' : 'text-emerald-300'}">${dayText}</span>
+              </div>
+              <button onclick="openMaModal(${app.app_id})" class="px-2 py-0.5 rounded-md font-sans text-[11px] font-medium bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 border border-amber-500/30 transition cursor-pointer">
+                ต่ออายุ MA
+              </button>
             </div>
 
             <div class="space-y-2 text-xs">
@@ -1295,6 +1431,109 @@
       } catch {
         msgEl.className = 'text-xs text-rose-300 font-medium';
         msgEl.textContent = 'ไม่สามารถเชื่อมต่อ API ได้';
+      }
+    });
+
+    function openModal(id) {
+      document.getElementById(id).classList.remove('hidden');
+    }
+
+    function closeModal(id) {
+      document.getElementById(id).classList.add('hidden');
+    }
+
+    function openMaModal(appId) {
+      const app = state.appsDetail.find(a => a.app_id === appId);
+      if (!app) return;
+      document.getElementById('ma_app_id').value = app.app_id;
+      document.getElementById('ma-modal-code').textContent = app.app_code;
+      document.getElementById('ma_status_input').value = app.ma_status;
+      document.getElementById('ma_expire_input').value = app.ma_expire_date || '';
+      openModal('ma-modal');
+    }
+
+    document.getElementById('ma-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const appId = Number(document.getElementById('ma_app_id').value);
+      const payload = {
+        ma_status: document.getElementById('ma_status_input').value,
+        ma_expire_date: document.getElementById('ma_expire_input').value || null,
+        changed_by: Number(document.getElementById('ma_changed_by').value),
+      };
+      try {
+        const res = await fetch(`/api/apps/${appId}/ma`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        const result = await res.json();
+        if (res.ok) {
+          closeModal('ma-modal');
+          showToast(result.message || 'อัปเดต MA เรียบร้อยแล้ว', 'success');
+          await loadAllData();
+        } else {
+          showToast(result.detail || 'ไม่สามารถอัปเดต MA ได้', 'error');
+        }
+      } catch {
+        showToast('เกิดข้อผิดพลาดในการเชื่อมต่อเซิร์ฟเวอร์', 'error');
+      }
+    });
+
+    document.getElementById('staff-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const payload = {
+        full_name: document.getElementById('new_staff_name').value.trim(),
+        role: document.getElementById('new_staff_role').value.trim(),
+        department: document.getElementById('new_staff_dept').value.trim(),
+        changed_by: Number(document.getElementById('staff_changed_by').value),
+      };
+      try {
+        const res = await fetch('/api/staff', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        const result = await res.json();
+        if (res.ok) {
+          e.target.reset();
+          closeModal('staff-modal');
+          showToast(result.message || 'เพิ่มพนักงานเรียบร้อยแล้ว', 'success');
+          await loadAllData();
+        } else {
+          showToast(result.detail || 'ไม่สามารถเพิ่มพนักงานได้', 'error');
+        }
+      } catch {
+        showToast('เกิดข้อผิดพลาดในการเชื่อมต่อเซิร์ฟเวอร์', 'error');
+      }
+    });
+
+    document.getElementById('app-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const payload = {
+        app_code: document.getElementById('new_app_code').value.trim(),
+        app_name: document.getElementById('new_app_name').value.trim(),
+        env: document.getElementById('new_app_env').value,
+        ma_status: document.getElementById('new_app_ma_status').value,
+        ma_expire_date: document.getElementById('new_app_ma_expire').value || null,
+        changed_by: Number(document.getElementById('app_changed_by').value),
+      };
+      try {
+        const res = await fetch('/api/apps', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        const result = await res.json();
+        if (res.ok) {
+          e.target.reset();
+          closeModal('app-modal');
+          showToast(result.message || 'เพิ่มระบบเรียบร้อยแล้ว', 'success');
+          await loadAllData();
+        } else {
+          showToast(result.detail || 'ไม่สามารถเพิ่มระบบได้', 'error');
+        }
+      } catch {
+        showToast('เกิดข้อผิดพลาดในการเชื่อมต่อเซิร์ฟเวอร์', 'error');
       }
     });
 
